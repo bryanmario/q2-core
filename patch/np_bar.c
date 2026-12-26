@@ -57,13 +57,28 @@ void np_sync(void *top) {
 /* The page in front: top, or under a pop-up the window it is over, read from the window manager's
  * stack, so a page that went from under a pop-up (the lock screen, opened over Search and closed)
  * is not still the one in front. The scan's dialog counts: it names the bar it covers. */
-void *page_of(void *top) {
+static void *page_past(void *top, void *lock) {
     void *wm = window_manager();
     unsigned i = widget_count_children(wm);
-    while (top && top != st.msg_win && tk_strcmp(widget_get_type(top), "window"))
+    while (top && top != st.msg_win && (top == lock || tk_strcmp(widget_get_type(top), "window")))
         top = i ? widget_get_child(wm, --i) : (void *)0;
     return top;
 }
+void *page_of(void *top) { return page_past(top, (void *)0); }
+
+/* The window the top line belongs to. The lock screen covers the line and paints none, so the line under it is seen only
+ * as it slides off: with the page it lies over, whose line this then is (Q2 Core 1.9.8). As the lock screen's own it had
+ * no title, no clock and the page tone, a white bar over Now Playing in Light Mode. */
+void *bar_top(void) {
+    void *wm = window_manager(), *top = window_manager_get_top_window(wm), *lock = lockscreen_win();
+    if (!lock || top != lock) return top;
+    for (unsigned i = widget_count_children(wm); i--;) {
+        void *w = widget_get_child(wm, i);
+        if (w != lock && w != *(void *const *)system_bar) return w;
+    }
+    return top;
+}
+void *bar_page(void *top) { return page_past(top, lockscreen_win()); }
 
 /* Time in Title off: the bar's centre names the page in front, as an iPod's, in Modern's bold:
  * Now Playing or Cover Flow, Home by coverflow_home_title (Q2 Pod; nothing with Show Wordmark off,
@@ -79,7 +94,7 @@ void bar_title(void *bar, void *top) {
     static const unsigned
         now_playing[] = { 'N', 'o', 'w', ' ', 'P', 'l', 'a', 'y', 'i', 'n', 'g', 0 },
         cover_flow[] = { 'C', 'o', 'v', 'e', 'r', ' ', 'F', 'l', 'o', 'w', 0 }, none = 0;
-    void *page = page_of(top);
+    void *page = bar_page(top);
     static int bare; /* a page with no clock in front (above); the last one's with none found */
     if (page) {
         const char *name = widget_get_prop_str(page, "name", "");

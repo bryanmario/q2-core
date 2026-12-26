@@ -281,6 +281,7 @@ static int warm(const void *info) {
         rp.timer = 0;
         return 0;
     }
+    if (push_slid(w)) return 8; /* on its way in: a picture would keep how far it still had to go */
     int n = units(&m, u), sel = widget_get_prop_int(w, SEL, -1);
     for (int k = 0; k < 2; ++k)
         for (int i = 0; i < n; ++i)
@@ -310,7 +311,7 @@ void rowpics_block(void *w, const rect_t *box, int white, int red, int home, int
 /* Whether w's rows will be laid down as pictures in this paint. */
 int rowpics_will(void *w, void *canvas) {
     void *lcd = P(canvas, CANVAS_LCD);
-    return w && w == rp.list && !rp.making && !rp.unfit && lcd && rp.win == window_manager_get_top_window(window_manager()) &&
+    return w && w == rp.list && !rp.making && !rp.unfit && lcd && !push_slid(w) && rp.win == window_manager_get_top_window(window_manager()) &&
            I(lcd, LCD_FORMAT) == LCD_BGRA8888 && I(lcd, LCD_W) == PIC_W && ((unsigned char *)canvas)[0xe] == 255 &&
            neo_glide_warm(w);
 }

@@ -205,11 +205,13 @@ void upnext_paint(void *w, void *canvas) {
     if (!w || !un.page || !P(canvas, CANVAS_LCD)) return;
     int lit = row_selected(w);
     if (un.mv && un.mv_at < un.n && w == un.item[un.mv_at])
-        neo_icon(w, canvas, "i_move_24", 330 - I(canvas, CANVAS_X), 16, neo_on());
+        neo_icon(w, canvas, "i_move_24", 330 - row_x(w, canvas), 16, neo_on());
     else if (w == un.now)
-        neo_bars_in(canvas, 322 - I(canvas, CANVAS_X), 38, lit ? neo_on() : neo_at());
+        neo_bars_in(canvas, 322 - row_x(w, canvas), 38, lit ? neo_on() : neo_at());
 }
 int un_moving(void *view) { return un.mv && view && view == un.view; }
+/* A row is picked up on the page top: a hold of Center or Play/Pause does nothing. */
+int un_carries(void *top) { return un.mv && top && top == un.page; }
 /* A Play/Pause hold on a row (un_hold, deferred out of its dispatch): the row's track plays next
  * (playback_move) and the rows are taken again, the selection on it after the playing one. A queue
  * changed under the page takes the rows again and says "Queue Changed"; a page gone or a row out of
@@ -228,7 +230,7 @@ static int un_move(const void *unused) {
 /* The queue index of Up Next's selected row, -1 when top isn't its page or it's the playing
  * track's. */
 int un_index(void *top) {
-    int row = top && top == un.page ? widget_get_prop_int(un.view, SEL, -1) : -1;
+    int row = top && top == un.page && !un.mv ? widget_get_prop_int(un.view, SEL, -1) : -1;
     return row >= 0 && (unsigned)row < un.n && (unsigned)row != un.cur ? (int)un.idx[row] : -1;
 }
 /* Any row's queue index, the playing track's too, and its row; -1 when top isn't Up Next. */
@@ -379,12 +381,24 @@ static unsigned un_child(unsigned p) {
            : p > un.mv_row && p <= un.mv_at ? p - 1
                                             : p;
 }
+/* The two rows change places in their list too (Q2 Core 1.9.8). Stock paints a list's rows in the list's order and stops
+ * at the first one below what it paints, so a row carried a screen up from where it was taken was never reached: its
+ * plate stayed empty, and rows near it went missing. */
+static void un_swap(void *a, void *b) {
+    void *list = P(a, W_PARENT), *kids = list ? P(list, W_CHILDREN) : (void *)0;
+    void **at = kids ? P(kids, DARRAY_ELMS) : (void *)0;
+    int n = at ? (int)widget_count_children(list) : 0, i = 0, j = 0;
+    while (i < n && at[i] != a) ++i;
+    while (j < n && at[j] != b) ++j;
+    if (i < n && j < n) at[i] = b, at[j] = a;
+}
 /* The carried row goes to place `to`, next to its own; the one there takes its place. */
 static void un_step(unsigned to) {
     void *mine = un.item[un.mv_at], *other = un.item[un_child(to)];
     int from = I(other, W_Y), goal = I(mine, W_Y), k = 0;
     int off = from + un_slide(other) - goal;
     I(other, W_Y) = goal, I(mine, W_Y) = from; /* only their places: their pictures hold */
+    un_swap(mine, other);
     un.mv_row = to;
     for (int i = 0; i < UN_SLIDES; ++i) {
         if (un.slide[i].item == other) {
@@ -474,7 +488,7 @@ int un_move_key(void *top, unsigned key) {
         int to = (int)un.mv_row + (key == KEY_NEXT ? 1 : -1);
         if (to >= 0 && to < (int)un.n) {
             un_step((unsigned)to);
-            ringnav_carry(un.view, (int)un.mv_at);
+            ringnav_carry(un.view, (int)un.mv_row);
         }
         return 1;
     }
@@ -486,6 +500,7 @@ int un_move_key(void *top, unsigned key) {
     return 0;
 }
 int un_hold(void *top) {
+    if (un_carries(top)) return 1;
     int row = top && top == un.page ? widget_get_prop_int(un.view, SEL, -1) : -1;
     if (row < 0 || (unsigned)row == un.cur || !playback_advanced() ||
         !timer_add(un_move, (void *)0, 0))

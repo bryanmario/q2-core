@@ -6,6 +6,8 @@ Q2-Core is a music-first, reimagined visual firmware overhaul for the Shanling Q
 
 **Everything you want, nothing you don't.**
 
+**Q2-Core has its own version numbers.** It began as a fork of Q2-Pod 1.8.8 and has grown in its own direction since, with its own design and features alongside fixes and improvements from later versions of Q2-Pod. A Q2-Core release is not the same as the Q2-Pod release with a similar number.
+
 True to its name, Q2-Core strips away distractions to keep only essential audio functionality. All core features, including wheel navigation, CoverFlow, parametric EQ, and full audio settings, remain intact, while apps, games, streaming, and other extras are removed to keep the focus purely on browsing, playing, and tuning your music library.
 
 > **Disclaimer:** This is a personal project tailored to my own preferences, forked from the amazing work done by [DiamondBond/q2-pod](https://github.com/DiamondBond/q2-pod). Future updates to this edition will only track stable releases of the q2-pod platform, maintaining feature parity only for core player functionality while keeping non-music extras stripped out.

@@ -337,6 +337,7 @@ void dark_bar_rows(void *canvas, int y, int w, int h);
 void inset_top(void *canvas, const rect_t *r, int R, unsigned a);
 void lit_rows(void *canvas, const rect_t *c, int ends);
 int painting_in(void *row);
+int push_slid(void *w), row_x(void *w, void *canvas); /* coverflow.c: a list on its way in */
 void recap_paint(void *w, void *canvas);       /* foryou.c (recap.inc): Recap's screens */
 int recap_key(void *top, unsigned key);
 void foryou_poll(void);                          /* foryou.c: its rows' pictures, each UI pass */
@@ -566,7 +567,7 @@ int neo_now(const char *path), neo_now_cover(void *w), un_page_on(void *win);
 void neo_pages_poll(void), era_poll(void);
 void *neo_album_lead(void *w); /* an album's Play All: the wheel's first stop, outside the songs' surface */
 void neo_album_bar(void *view);
-void neo_files_open(void *win), neo_files_row(void *button);
+void neo_files_open(void *win), neo_files_row(void *button), neo_files_leave(void);
 const char *neo_files_tag(void *r, const char **artist);
 void neo_pages_ground(void *w, void *canvas), neo_pages_paint(void *w, void *canvas);
 int lead_lit(void *w);        /* navigation.c: the wheel is on w, a stop outside its list */
@@ -575,6 +576,8 @@ void *files_table(void *w);   /* the table_client under w */
 /* np_bar.c */
 void np_sync(void *top);
 void *page_of(void *top); /* the page in front, or under the pop-up that is */
+void *bar_top(void), *bar_page(void *top); /* ... whose top line shows: never the lock screen */
+void *lockscreen_win(void); /* lockscreen.c: 0 while there is none */
 void bar_title(void *bar, void *top);
 int home_menu(void *top);               /* Home's page in front (navigation.c) */
 const char *coverflow_home_title(void); /* Home's title (coverflow.c) */

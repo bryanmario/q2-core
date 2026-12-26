@@ -5068,11 +5068,42 @@ void coverflow_home_layout(void) {
     rearm(&home.repaint, home_repaint, 0);
 }
 
+/* The list on its way in (Q2 Core 1.9.8): what its rows draw at a column of the screen goes with it (row_x), and a second
+ * push ends the first one's animator, or both would move it. */
+static struct {
+    void *w, *a;
+    int x; /* where it comes to rest */
+} pushed __attribute__((section(".scratch")));
+static int push_gone(void *w, void *event) {
+    if (w == pushed.w) pushed.w = pushed.a = (void *)0;
+    return 0;
+}
+static int push_done(void *w, void *event) {
+    if (w == pushed.w) {
+        widget_off_by_func(w, EVT_DESTROY, push_gone, w);
+        pushed.w = pushed.a = (void *)0;
+    }
+    return 0;
+}
+/* How far w, in a list on its way in, still is from its place. */
+int push_slid(void *w) {
+    if (!pushed.w) return 0;
+    while (w && w != pushed.w) w = P(w, W_PARENT);
+    return w ? I(w, W_X) - pushed.x : 0;
+}
+/* The canvas's x in w's paint once its list is at rest: a column of the screen, less this, is that column on w. */
+int row_x(void *w, void *canvas) { return I(canvas, CANVAS_X) - push_slid(w); }
+
 /* w from x+dx to its x over m's ms and easing. Returns 0 without touching w when m->ms is 0;
  * returns 0 with w back at its x when no animator can be made; else 1. */
 static int push_x(void *w, int dx, const motion_t *m) {
     if (!m->ms) return 0;
     int x = I(w, W_X);
+    if (w == pushed.w && pushed.a) {
+        widget_animator_pause(pushed.a);
+        widget_animator_destroy(pushed.a);
+    }
+    if (pushed.w) push_done(pushed.w, (void *)0);
     widget_move_resize(w, x + dx, I(w, W_Y), I(w, W_W), I(w, W_H));
     void *a = widget_animator_prop_create(w, m->ms, 0, m->easing, "x");
     if (!a) {
@@ -5080,6 +5111,10 @@ static int push_x(void *w, int dx, const motion_t *m) {
         return 0;
     }
     widget_animator_prop_set_params(a, x + dx, x);
+    if (widget_animator_on(a, EVT_ANIM_END, push_done, w)) {
+        pushed.w = w, pushed.a = a, pushed.x = x;
+        widget_on(w, EVT_DESTROY, push_gone, w);
+    }
     widget_animator_start(a);
     return 1;
 }

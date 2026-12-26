@@ -70,7 +70,7 @@ widget_factory_create_widget image_create hscroll_label_create set_hscroll_label
 slide_menu_set_value slide_menu_item_width list_view_create scroll_view_create list_item_create image_set_draw_type
 image_base_set_image widget_load_image widget_unload_image widget_set_name widget_use_style
 widget_set_text_utf8 widget_restack widget_animator_prop_create widget_animator_prop_set_params widget_animator_start widget_set_visible widget_get_prop_int widget_set_prop_int
-widget_get_prop_str widget_on widget_destroy_children widget_invalidate_force
+widget_get_prop_str widget_on widget_off_by_func widget_animator_on widget_destroy_children widget_invalidate_force
 widget_count_children widget_get_child widget_lookup widget_move_resize widget_resize widget_get_canvas widget_get_visible
 canvas_get_clip_rect canvas_set_clip_rect widget_set_sensitive widget_get_type tk_strcmp widget_animator_destroy
 timer_add timer_remove navigator_back_to_home navigator_back navigator_window_is_exist window_manager_close_window_force navigator_to_with_context bitmap_create_ex bitmap_destroy bitmap_unlock_buffer
@@ -267,6 +267,8 @@ unsigned widget_on(void *x, unsigned type, handler f, void *ctx) {
     }
     return 1;
 }
+int widget_off_by_func(void *x, unsigned type, void *f, void *ctx) { return 0; }
+unsigned widget_animator_on(void *a, unsigned type, handler f, void *ctx) { return 0; }
 int widget_destroy_children(void *x) { W(x)->nkids = 0; return 0; }
 static int wm_repaints; /* whole-screen invalidations, from outside a paint */
 void *window_manager(void) { return &wm_repaints; }

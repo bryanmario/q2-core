@@ -1,5 +1,10 @@
 # Changelog
 
+- **Q2 Core 1.9.8**:
+  - Up Next: a song carried with **Move** stays in view wherever it goes. Carried up more than a screen from where it was picked up, it showed as an empty bar, and songs near it went missing.
+  - Files: a folder slides in as one piece, also when you press **Return** quickly. Its names moved while the folder icons, the numbers of items and the arrow stood still, so they ran over each other. A long folder name no longer runs under the arrow.
+  - Now Playing: in Light Mode, no white bar at the top as the screen unlocks. The page under the lock screen keeps its title and clock ([#1](https://github.com/bryanmario/q2-core/issues/1)).
+  - Lists: turning the wheel while a list slides in no longer leaves its words out of place.
 - **Q2 Core 1.9.7**:
   - Touch: hidden items no longer take a tap meant for what shows under them. Home's rows, and **Search** and **Shuffle** in Library, open with a tap. In Quick Settings, **Wi-Fi**, **Bluetooth**, **Lock** and **Settings** take a tap anywhere on their button, where a tap on the upper half did nothing.
   - Touch: with the screen off, a touch does nothing. A drag along the volume bar no longer opens Quick Settings.

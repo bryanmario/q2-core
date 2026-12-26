@@ -651,15 +651,17 @@ void neo_pages_poll(void) {
 
 static struct {
     void *table;
+    int left;        /* the page goes, from a folder: its layer is the storage list's by then */
     int mixed;       /* the folder holds more than songs: each file says what it is */
     unsigned key, n; /* the list these are of, and its rows */
     char **tag;      /* a folder of songs: each row's title, then its artist; 0 where the library has none */
 } fl __attribute__((section(".scratch")));
 static int files_gone(void *ctx, void *event) {
-    if (fl.table == ctx) fl.table = (void *)0, folder_counts_drop();
+    if (fl.table == ctx) fl.table = (void *)0, fl.left = 0, folder_counts_drop();
     return 0;
 }
-static int files_root(void) { return g_folder_layer <= 1; } /* the storage list: the card's and the drive's names alone */
+static int files_root(void) { return g_folder_layer <= 1 && !fl.left; } /* the storage list: the card's and the drive's names alone */
+void neo_files_leave(void) { fl.left = 1; }
 static const char *file_name(const char *path) {
     const char *slash = path ? strrchr(path, '/') : (const char *)0;
     return slash ? slash + 1 : "";
@@ -718,6 +720,7 @@ static void files_read(void) {
 void neo_files_open(void *win) {
     void *table = win ? widget_lookup(win, "tableview_folder", 1) : (void *)0;
     if (!table) return;
+    fl.left = 0;
     if (I(table, W_H) != 282) widget_move_resize(table, 0, 2, 375, 282);
     I(table, W_Y) = files_root() ? 4 : 2;
     files_read();
@@ -764,7 +767,7 @@ void neo_files_row(void *button) {
             widget_set_visible(c, 0, 0);
     }
     if (!title) return;
-    int x = (one ? 84 : 80) - 2 - x0, w = one ? 244 : 266, y = one ? 0 : 6, th = one ? h : 24;
+    int x = (one ? 84 : 80) - 2 - x0, w = one ? 244 : I(r, REC_TYPE) != 8 ? 248 /* short of its `>` */ : 266, y = one ? 0 : 6, th = one ? h : 24;
     for (unsigned k = 0; text != title && k < widget_count_children(text); ++k)
         if (widget_get_child(text, k) != title) widget_set_visible(widget_get_child(text, k), 0, 0);
     if (I(text, W_X) != x || I(text, W_W) != w || I(text, W_Y) || I(text, W_H) != h) {
@@ -807,7 +810,7 @@ static void files_paint(void *button, void *canvas) {
         void *c = widget_get_child(button, i);
         if (widget_get_visible(c) && tk_str_start_with(widget_get_prop_str(c, "name", ""), "img_choice")) return;
     }
-    int x0 = I(canvas, CANVAS_X), light = ipod_light(), song = I(r, REC_TYPE) == 8, lit = painting_in(st.sel_accent);
+    int x0 = row_x(button, canvas), light = ipod_light(), song = I(r, REC_TYPE) == 8, lit = painting_in(st.sel_accent);
     const char *path = P(r, REC_PATH), *ext = path ? strrchr(path, '.') : (const char *)0;
     unsigned ink = lit ? (neo_on() & 0xffffffu) | 0xe6000000u : neo_ink2();
     char kind[80] = "", url[600];

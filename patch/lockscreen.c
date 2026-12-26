@@ -396,6 +396,8 @@ static int ls_shine(const void *info) {
     return 8; /* RET_REPEAT */
 }
 
+void *lockscreen_win(void) { return lk.win; }
+
 /* A look each second with the screen on. With it off the timer stops, for the battery, and
  * info_poll starts it again at the first loop pass with it lit. */
 static int ls_tick(const void *info) {

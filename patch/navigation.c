@@ -1243,6 +1243,8 @@ void ringnav_select(void *w, int id, int rows) { select_row(w, id, rows, 1); }
 void ringnav_carry(void *w, int id) {
     if (window_of(w) != window_manager_get_top_window(window_manager()) || !load(&g_menu, w, 0)) return;
     prop(w, SEL, id);
+    int i = index_of(&g_menu, id);
+    if (i >= 0 && g_menu.at[i] == st.marq_row) st.marq_id = id; /* the same row: its long name runs on */
     reveal(&g_menu, id, 2);
     neo_glide_show(w);
 }
@@ -1859,14 +1861,14 @@ static void paint_chevrons(void *w, void *canvas) {
             (drill(g_menu.at[i]) ||
              (1 /* Classic */ && (page_into(g_menu.at[i]) || folder_into(&g_menu, i))))) {
             if (box && lit) { /* in the colour of the row's words */
-                neo_icon(w, canvas, "chevron", box - (home ? 0 : I(canvas, CANVAS_X)) + (home ? r.x : 0),
+                neo_icon(w, canvas, "chevron", box - (home ? 0 : row_x(w, canvas)) + (home ? r.x : 0),
                          (home || neo_glide_live(w) ? st.sel_y : r.y + (r.h + widget_get_prop_int(g_menu.at[i], NEO_HEAD, 0)) / 2) - 7,
                          neo_red_at(g_menu.at[i]) ? 0xffffffffu : 0xff000000u | scheme()->sel_text);
                 continue;
             }
             canvas_draw_icon(
                 canvas, lit && i == st.sel_row ? white : bitmap,
-                box ? box - (home ? 0 : I(canvas, CANVAS_X)) + (home ? r.x : 0) + (int)(lit && i == st.sel_row ? white : bitmap)[0] / 2
+                box ? box - (home ? 0 : row_x(w, canvas)) + (home ? r.x : 0) + (int)(lit && i == st.sel_row ? white : bitmap)[0] / 2
                     : r.x + r.w - CHEVRON_W + (int)bitmap[0] / 2 +
                           (home ? (ipod_home() == 1 ? HOME_FULL_CHEVRON_SHIFT : HOME_CHEVRON_SHIFT)
                                 : 0),
@@ -2420,7 +2422,7 @@ static void paint_selection(void *w, void *canvas) {
         else if (coverflow_in_panel(w))
             box.x = 6, box.w = 285;
         else if (!tile)
-            box.x = 14 - (wide ? 0 : I(canvas, CANVAS_X)), box.w = 347,
+            box.x = 14 - (wide ? 0 : row_x(w, canvas)), box.w = 347,
             box.h -= widget_get_prop_int(w, "_gap", 0);
         int head = widget_get_prop_int(g_menu.at[i], NEO_HEAD, 0);
         box.y += head, box.h -= head;
@@ -2544,7 +2546,7 @@ static void paint_radio(void *w, void *canvas) {
         neo_hold_tick(w, canvas, y - 7);
         return;
     }
-    neo_icon(w, canvas, "i_check_22", I(canvas, CANVAS_X) > 200 ? 320 - I(canvas, CANVAS_X) : x - 5, y - 7,
+    neo_icon(w, canvas, "i_check_22", row_x(w, canvas) > 200 ? 320 - row_x(w, canvas) : x - 5, y - 7,
              lit ? neo_on() : neo_at());
     stock_canvas_set_fill_color(canvas, fill);
 }
@@ -2558,7 +2560,7 @@ static void paint_into(void *w, void *canvas) {
         tk_strcmp(widget_get_prop_str(w, "image", ""), "list_into") || !painting_in(st.sel_accent) ||
         !tk_strcmp(widget_get_prop_str(window_of(w), "name", ""), "folder_page"))
         return;
-    neo_icon(w, canvas, "chevron", theme()->chevron_x - I(canvas, CANVAS_X), (I(w, W_H) - 14) / 2, neo_on());
+    neo_icon(w, canvas, "chevron", theme()->chevron_x - row_x(w, canvas), (I(w, W_H) - 14) / 2, neo_on());
 }
 
 /* The theme's scrollbar (theme_t.sb_*), a thumb alone: stock's mobile bar fades, so it is drawn
@@ -2598,7 +2600,7 @@ static void paint_scrollbar(void *canvas, void *bar, int table) {
     if (len > track) len = track;
     value = value < 0 ? 0 : value > max ? max : value;
     while (max >> 22) max >>= 1, value >>= 1; /* (track - len) * value stays in an int */
-    neo_scroll(canvas, 366 - I(canvas, CANVAS_X), top + (track - len) * value / max, len);
+    neo_scroll(canvas, 366 - row_x(list, canvas), top + (track - len) * value / max, len);
 }
 
 /* w is the row the selection's band is painted on (upnext.c's play mark goes white on it). */
@@ -5478,7 +5480,7 @@ static void bar_title_write(const char *t) {
  * characters (stock draws a character its face lacks as nothing). */
 void bar_title_sync(void *win) {
     /* a page under the top window that writes its caption would flip the bar with each paint */
-    if (!st.bar_title || !win || win != window_manager_get_top_window(window_manager())) return;
+    if (!st.bar_title || !win || win != bar_top()) return;
     static const unsigned none = 0;
     char s[256]; /* stock writes nothing unless all of it fits */
     const char *t = home_menu(win) ? coverflow_home_title() : (const char *)0;
@@ -5582,7 +5584,7 @@ void page_empty(void *body, const char *name) {
     widget_set_name(page_title(body, message, 0), "");
     widget_set_text_utf8(caption, name);
     widget_set_visible(caption, 0, 0);
-    bar_title_sync(window_manager_get_top_window(window_manager()));
+    bar_title_sync(bar_top());
 }
 
 /* Whether label's text fits the bar's title box: measured on the bar's canvas in the face and size
@@ -5659,7 +5661,7 @@ int ringnav_paint_bg(void *w, void *canvas) {
     if (w == st.t9_page && P(canvas, CANVAS_LCD)) t9_paint(w, canvas);
     if (w == st.kb_win && P(canvas, CANVAS_LCD)) neo_ground(w, canvas, 0, 375, I(w, W_Y), 320);
     void *top = window_manager_get_top_window(wm);
-    if (w == bar && P(canvas, CANVAS_LCD)) neo_bar(w, canvas, page_of(top), bar_battery_key());
+    if (w == bar && P(canvas, CANVAS_LCD)) neo_bar(w, canvas, bar_page(bar_top()), bar_battery_key());
     /* Any painted window, not only the top one: Home slides back in from a snapshot. */
     coverflow_home_art(w == bar ? top : w);
     if (bar && (w == bar || w == top)) {
@@ -5668,8 +5670,8 @@ int ringnav_paint_bg(void *w, void *canvas) {
             rearm(&st.clock_timer, clock_due, 0);
         }
         bar_sync(bar);
-        bar_title_sync(top);
-        bar_title(bar, top);
+        bar_title_sync(bar_top());
+        bar_title(bar, bar_top());
         if (st.action_view) action_row(st.action_view);
         np_sync(top);
         if (w == top) vol_paint(top, canvas);
@@ -8715,6 +8717,7 @@ static void folder_push(int dir) {
  * layer 0). */
 int ringnav_folder_back(void *yoffset, void *index) {
     if (st.media_root[0] && !tk_strcmp((const char *)g_folder_path, st.media_root)) {
+        neo_files_leave();
         g_folder_layer = 1;
         st.media_root[0] = 0;
     }
@@ -8909,7 +8912,7 @@ static int centre_held; /* from the hold's 1000 ms to Centre's release (ringnav_
 static unsigned centre_since;
 int qm_hold_centre(void);
 int qm_hold_queue(void *top); /* queue_menu.c */
-int un_at(void *top, unsigned *row), un_move_key(void *top, unsigned key); /* upnext.c */
+int un_at(void *top, unsigned *row), un_move_key(void *top, unsigned key), un_carries(void *top); /* upnext.c */
 void un_refresh(int sel);
 static int centre_off(const void *info) {
     unsigned ev[16];
@@ -8979,7 +8982,7 @@ static int centre_long(void *ctx, void *event) {
     centre_since = (unsigned)time_now_ms();
     /* Up Next's rows: the song's menu with Move and Remove; stock's queue
      * page keeps Remove alone */
-    if (usable() && (qm_hold_queue(top) || qm_hold_search(top) || queue_remove_hold(top) || qm_hold_centre()))
+    if (usable() && (un_carries(top) || qm_hold_queue(top) || qm_hold_search(top) || queue_remove_hold(top) || qm_hold_centre()))
         return STOP;
     if (!centre_off_timer) centre_off_timer = timer_add(centre_off, (void *)0, CENTRE_OFF_MS - 1000);
     return STOP;

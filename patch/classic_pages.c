@@ -619,7 +619,7 @@ void search_trash_size(void *win) {
  * row label's cap height, in the selection's text on the selected row, else the ink. */
 void search_x(void *w, void *canvas) {
     if (!P(canvas, CANVAS_LCD)) return;
-    neo_icon(w, canvas, "i_x_20", 320 - I(canvas, CANVAS_X), (SEARCH_PITCH - 2 - 20) / 2,
+    neo_icon(w, canvas, "i_x_20", 320 - row_x(w, canvas), (SEARCH_PITCH - 2 - 20) / 2,
              painting_in(st.sel_accent) ? neo_on() : neo_ink2());
 }
 /* Stock fills the history anew after each delete: the Clear row again after it. */

@@ -1321,17 +1321,17 @@ void neo_row_paint(void *w, void *canvas) {
         int v = widget_get_prop_int(w, "_swatch", 0);
         if (v) neo_swatch(canvas, 32 - I(w, W_X), 7, v - 1, painting_in(st.sel_accent));
         if (!tk_strcmp(image, "bt_refresh")) /* Scan Now's, while there is no scan */
-            neo_icon(w, canvas, "i_upd_22", 318 - I(canvas, CANVAS_X), (h - 22) / 2,
+            neo_icon(w, canvas, "i_upd_22", 318 - row_x(w, canvas), (h - 22) / 2,
                      painting_in(st.sel_accent) ? neo_on() : neo_ink2());
         if (tk_str_start_with(image, "search") && image[6] >= '0' && image[6] <= '7' && !image[7]) { /* a scan: it turns */
             static const char *const turn[] = { "i_upd_22",   "i_upd_22_1", "i_upd_22_2", "i_upd_22_3",
                                                 "i_upd_22_4", "i_upd_22_5", "i_upd_22_6", "i_upd_22_7" };
-            neo_icon(w, canvas, turn[('8' - image[6]) & 7], 318 - I(canvas, CANVAS_X), (h - 22) / 2,
+            neo_icon(w, canvas, turn[('8' - image[6]) & 7], 318 - row_x(w, canvas), (h - 22) / 2,
                      painting_in(st.sel_accent) ? neo_on() : neo_ink2());
         }
         int on = !tk_strcmp(image, "switch_on") || !tk_strcmp(image, "gain_high");
         if (!on && tk_strcmp(image, "switch_off") && tk_strcmp(image, "gain_low")) return;
-        neo_switch(canvas, I(canvas, CANVAS_X) > 200 ? 295 - I(canvas, CANVAS_X) : 1, (h - 27) / 2, on,
+        neo_switch(canvas, row_x(w, canvas) > 200 ? 295 - row_x(w, canvas) : 1, (h - 27) / 2, on,
                    painting_in(st.sel_accent));
     } else if (ww == 375 && h == 52 && !tk_strcmp(widget_get_prop_str(w, "name", ""), "_clear_row")) {
         unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR);
