@@ -1,0 +1,1323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Q2 Pod User Guide</title>
+<style>
+/* Page geometry: US Letter, wide left margin like the iPod classic guide. */
+@page {
+  size: 8.5in 11in;
+  margin: 0.95in 1.3in 1in 1.55in;
+  @bottom-right { content: counter(page); font: 400 8.5pt "Open Sans", sans-serif; color: #222; vertical-align: top; padding-top: 0.25in; }
+  @bottom-left  { font: 400 8.5pt "Open Sans", sans-serif; color: #2a7fcf; vertical-align: top; padding-top: 0.25in; white-space: pre; }
+}
+@page cover { margin: 0; @bottom-right { content: none; } }
+@page toc { @bottom-left { content: "Contents"; } }
+@page ch1  { @bottom-left { content: "Chapter 1   Q2 Pod Basics"; } }
+@page ch2  { @bottom-left { content: "Chapter 2   Setting Up"; } }
+@page ch3  { @bottom-left { content: "Chapter 3   Listening to Music"; } }
+@page ch4  { @bottom-left { content: "Chapter 4   Ratings, Playlists and Shuffle"; } }
+@page ch5  { @bottom-left { content: "Chapter 5   EQ and Sound"; } }
+@page ch6  { @bottom-left { content: "Chapter 6   Streaming"; } }
+@page ch7  { @bottom-left { content: "Chapter 7   Podcasts, Audiobooks and More"; } }
+@page ch8  { @bottom-left { content: "Chapter 8   Bluetooth and AirPods"; } }
+@page ch9  { @bottom-left { content: "Chapter 9   Settings"; } }
+@page ch10 { @bottom-left { content: "Chapter 10   Updates, Apps and Rockbox"; } }
+@page ch11 { @bottom-left { content: "Chapter 11   Tips and Troubleshooting"; } }
+@page :first { @bottom-left { content: none; } }
+
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; font: 400 9.6pt/1.5 "Open Sans", "Noto Sans", sans-serif; color: #222; }
+p { margin: 0 0 0.75em; }
+b, strong { font-weight: 600; }
+code { font: 8.6pt "DejaVu Sans Mono", monospace; color: #333; }
+a { color: inherit; text-decoration: none; }
+a.web { color: #2a7fcf; }
+
+/* Cover */
+.cover { page: cover; height: 11in; position: relative; }
+.cover .logo { position: absolute; top: 0.95in; left: 50%; width: 0.9in; margin-left: -0.45in; }
+.cover h1 { position: absolute; top: 4.05in; width: 100%; text-align: center; margin: 0; font: 600 34pt/1.15 "Open Sans", sans-serif; color: #1d1d1f; letter-spacing: -0.5pt; }
+.cover h1 span { display: block; color: #a8a8a8; }
+.cover .fine { position: absolute; bottom: 0.8in; width: 100%; text-align: center; font-size: 8pt; color: #999; }
+
+/* Contents: chapter numbers hang in the left margin, as in the iPod guide. */
+.toc { page: toc; break-before: page; }
+.toc h1 { font: 600 22pt "Open Sans", sans-serif; margin: 0 0 0.3in; color: #1d1d1f; }
+.toc ol { list-style: none; margin: 0; padding: 0 0 0 0.45in; }
+.toc li { display: flex; position: relative; line-height: 1.38; font-size: 9.2pt; }
+.toc li .t { flex: 1; }
+.toc li .n { width: 0.4in; text-align: right; flex: none; color: #555; }
+.toc li.chap { margin-top: 0.12in; font-size: 11pt; color: #2a7fcf; break-after: avoid; }
+.toc li.chap::before { content: attr(data-n); position: absolute; left: -0.45in; width: 0.3in; text-align: right; color: #1d1d1f; font-weight: 600; }
+.toc li.chap .n { color: #222; font-weight: 600; font-size: 9.2pt; padding-top: 1.5pt; }
+.toc li.chap:first-child { margin-top: 0; }
+
+/* Chapters */
+.chapter { break-before: page; }
+.opener { display: flex; justify-content: space-between; align-items: flex-start; margin: 0.1in 0 0.4in; }
+.opener h1 { font: 600 20pt/1.2 "Open Sans", sans-serif; color: #1d1d1f; margin: 0.12in 0 0; }
+.opener .num { font: 600 64pt/0.9 "Open Sans", sans-serif; color: #1d1d1f; margin-right: -0.05in; }
+.lead { font: 400 14pt/1.35 "Open Sans", sans-serif; color: #2a7fcf; margin: 0 0 0.12in; }
+h2 { font: 400 15pt/1.25 "Open Sans", sans-serif; color: #2a7fcf; margin: 0.3in 0 0.06in; break-after: avoid; }
+h3 { font: 600 9.8pt/1.4 "Open Sans", sans-serif; margin: 0.16in 0 0.04in; break-after: avoid; }
+h2 + p, h3 + p { margin-top: 0; }
+
+ul { margin: 0 0 0.8em; padding-left: 0.16in; }
+ul li { margin: 0 0 0.25em; }
+ul li::marker { content: "•  "; color: #555; }
+ol.steps { margin: 0 0 0.8em; padding-left: 0.22in; }
+ol.steps li { margin: 0 0 0.3em; padding-left: 0.04in; }
+ol.steps li::marker { font-weight: 600; color: #2a7fcf; }
+.task { font-weight: 600; margin: 0.12in 0 0.04in; break-after: avoid; }
+h2 .hicon { width: 0.3in; height: 0.3in; vertical-align: -0.07in; margin-right: 0.08in; }
+h2 .hicon.mid { margin-left: 0.03in; margin-right: 0.06in; }
+
+/* Tables */
+table { width: 100%; border-collapse: collapse; margin: 0.08in 0 0.18in; font-size: 8.6pt; line-height: 1.4; }
+thead { display: table-header-group; }
+th { background: #8e959b; color: #fff; text-align: left; font-weight: 600; padding: 3pt 6pt; }
+td { padding: 4.5pt 6pt; border-bottom: 0.6pt solid #b9bec2; vertical-align: top; }
+td:first-child { font-weight: 600; width: 34%; }
+table.three td:first-child { width: 22%; }
+table.three td:nth-child(2) { width: 22%; }
+table.paths td:first-child { width: 30%; font-weight: 400; }
+table.paths td:last-child { width: 12%; color: #666; }
+
+/* Notes */
+.note { background: #f1f2f3; border-left: 3pt solid #8e959b; padding: 7pt 10pt; margin: 0.1in 0 0.18in; font-size: 9pt; }
+.note.important { border-left-color: #2a7fcf; }
+.note p:last-child { margin: 0; }
+.note .label { font-weight: 600; }
+pre { background: #f1f2f3; padding: 7pt 10pt; font: 8.4pt/1.45 "DejaVu Sans Mono", monospace; margin: 0.06in 0 0.16in; white-space: pre-wrap; }
+
+/* Figures */
+.glance { position: relative; height: 3.05in; margin: 0.18in 0 0.3in; font-size: 8.6pt; }
+.glance .dev { position: absolute; left: 1.525in; top: 0; width: 2.6in; height: 2.95in;
+  background: url("../../assets/banner.png") no-repeat; background-size: 7.081in auto; background-position: -0.83in 0; }
+.glance .lab { position: absolute; white-space: nowrap; line-height: 1; }
+.glance .lab::after { content: ""; position: absolute; top: 0.5em; border-top: 0.6pt solid #444; box-shadow: 0 0.6pt 0 #fff, 0 -0.6pt 0 #fff; }
+.glance .l { left: 0; }
+.glance .r { right: 0; text-align: right; }
+.glance .l::after { left: calc(100% + 4pt); width: var(--w); }
+.glance .r::after { right: calc(100% + 4pt); width: var(--w); }
+.icons { display: flex; gap: 0.22in; align-items: center; margin: 0.08in 0 0.2in; }
+.icons figure { margin: 0; text-align: center; font-size: 7.6pt; color: #666; }
+.icons figure img { display: block; width: 0.42in; height: 0.42in; margin: 0 auto 3pt; }
+.pair { display: flex; gap: 0.3in; justify-content: center; margin: 0.1in 0 0.2in; }
+.pair figure { margin: 0; text-align: center; font-size: 7.6pt; color: #666; }
+.pair img { display: block; width: 1.8in; border-radius: 0.1in; margin-bottom: 4pt; }
+.legal { margin-top: 0.25in; padding-top: 0.12in; border-top: 0.6pt solid #b9bec2; font-size: 7.6pt; color: #777; }
+.m { position: absolute; font-size: 1px; color: #fff; }
+
+/* Print flow, as in the iPod classic guide: a section (.sec, an h2 and all
+   it holds) never breaks across pages, nor does a sub-section (.sub), a
+   paragraph, list, table, note, code block or figure. A heading or lead-in
+   line ("…:") always goes with what follows. A section taller than a page
+   would have to break, so keep every section under a page: split a long one
+   into two h2 sections. Size sections so pages fill; check with a build. */
+.sec, .sub, p, li, tr, ul, ol, table, pre, .note, .icons, .glance, .pair { break-inside: avoid; }
+p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { break-after: avoid; }
+.toc ol { break-inside: auto; }
+.toc li.chap { break-after: avoid; }
+.pagebreak { break-before: page; }
+</style>
+</head>
+<body>
+
+</head>
+<body>
+
+<!-- ============ COVER ============ -->
+<section class="cover">
+  <svg class="logo" viewBox="117 95 141 107" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Q2 Pod">
+    <!-- URW Gothic Book, outlined; the 2 is widened for optical balance. -->
+    <g fill="#1d1d1f">
+      <path d="M190.602 160.736C190.038 160.83 189.474 160.83 189.192 160.83C186.278 160.83 183.646 159.796 180.168 157.258C187.688 150.866 191.73 141.842 191.73 131.126C191.73 110.54 175.938 95.312 154.6 95.312C133.074 95.312 117 110.728 117 131.314C117 151.336 133.638 167.222 154.506 167.222C162.214 167.222 169.452 165.154 175.374 161.206C180.168 165.624 184.116 167.128 190.602 167.222ZM127.998 145.696C131.758 144.192 134.484 143.722 138.902 143.722C150.746 143.722 159.676 147.388 169.734 156.6C165.034 159.514 160.428 160.83 154.506 160.83C147.644 160.83 141.252 158.668 136.082 154.72C132.322 151.9 129.784 148.986 127.998 145.696ZM125.084 139.774C124.332 136.296 124.05 134.51 124.05 131.878C124.05 114.77 137.21 101.704 154.412 101.704C171.52 101.704 184.68 114.488 184.68 131.126C184.68 139.398 181.578 146.354 175.186 152.652C171.896 149.832 169.17 147.67 166.35 145.602C158.548 140.056 149.806 137.33 139.936 137.33C134.578 137.33 130.442 137.988 125.084 139.774Z" />
+      <path d="M205 166H257.552V159.702H216.205L242.761 138.364C254.414 129.058 258 123.888 258 116.462C258 104.148 247.019 95.312 231.892 95.312C220.351 95.312 211.275 100.388 207.465 108.848C206.008 112.138 205.672 114.112 205.672 119H213.852C213.852 114.676 214.524 111.95 215.981 109.412C218.894 104.524 224.721 101.61 231.78 101.61C242.201 101.61 249.708 107.626 249.708 116.086C249.708 120.222 247.915 123.794 243.882 127.742C241.416 130.186 240.744 130.75 234.021 136.202L205 159.702Z" />
+    </g>
+    <g fill="#666">
+      <path d="M164.905 201H165.941V196.814H167.929C169.329 196.814 170.085 196.632 170.715 196.17C171.387 195.68 171.751 194.826 171.751 193.79C171.751 192.6 171.303 191.662 170.519 191.2C169.875 190.808 169.091 190.654 167.761 190.654H164.905ZM165.941 195.876V191.592H167.411C168.601 191.592 169.343 191.69 169.763 191.9C170.379 192.208 170.701 192.866 170.701 193.79C170.701 194.588 170.379 195.232 169.847 195.526C169.413 195.778 168.811 195.876 167.859 195.876Z" />
+      <path d="M186.219 190.472C183.251 190.472 180.745 192.894 180.745 195.764C180.745 198.774 183.181 201.182 186.233 201.182C189.215 201.182 191.679 198.76 191.679 195.834C191.679 192.88 189.215 190.472 186.219 190.472ZM186.219 191.424C188.641 191.424 190.629 193.426 190.629 195.848C190.629 198.242 188.627 200.23 186.233 200.23C183.769 200.23 181.795 198.242 181.795 195.792C181.795 193.426 183.825 191.424 186.219 191.424Z" />
+      <path d="M201.359 201H204.145C205.699 201 206.791 200.762 207.701 200.23C209.269 199.306 210.095 197.794 210.095 195.862C210.095 193.916 209.283 192.376 207.757 191.466C206.763 190.878 205.671 190.654 203.795 190.654H201.359ZM202.395 200.062V191.592H203.837C205.391 191.592 206.413 191.802 207.169 192.25C208.359 192.978 209.045 194.28 209.045 195.82C209.045 197.178 208.513 198.368 207.561 199.138C206.735 199.796 205.671 200.062 203.837 200.062Z" />
+    </g>
+    <circle cx="186.212" cy="195.827" r="1.75" fill="#888" />
+  </svg>
+  <h1>Q2 Pod<span>User Guide</span></h1>
+  <div class="fine">The iPod classic experience for the Shanling Q2</div>
+</section>
+
+
+<!-- ============ CONTENTS ============ -->
+<section class="toc">
+  <h1>Contents</h1>
+  <ol>
+    <li class="chap" data-n="1"><a class="t" href="#c1">Q2 Pod Basics</a><span class="n">{{p:c1}}</span></li>
+    <li><a class="t" href="#glance">Q2 Pod at a glance</a><span class="n">{{p:glance}}</span></li>
+    <li><a class="t" href="#essentials">Using the controls</a><span class="n">{{p:essentials}}</span></li>
+    <li><a class="t" href="#centre">Sleep, shutdown and restarting</a><span class="n">{{p:centre}}</span></li>
+    <li><a class="t" href="#controls">Shortcuts</a><span class="n">{{p:controls}}</span></li>
+    <li><a class="t" href="#ui">Finding your way around</a><span class="n">{{p:ui}}</span></li>
+    <li><a class="t" href="#menus">Menus and quick settings</a><span class="n">{{p:menus}}</span></li>
+    <li><a class="t" href="#features">What Q2 Pod adds</a><span class="n">{{p:features}}</span></li>
+
+    <li class="chap" data-n="2"><a class="t" href="#c2">Setting Up</a><span class="n">{{p:c2}}</span></li>
+    <li><a class="t" href="#start">Start here: play your first song</a><span class="n">{{p:start}}</span></li>
+    <li><a class="t" href="#install">Installing Q2 Pod</a><span class="n">{{p:install}}</span></li>
+    <li><a class="t" href="#addmusic">Adding music</a><span class="n">{{p:addmusic}}</span></li>
+    <li><a class="t" href="#tagging">Tagging your music</a><span class="n">{{p:tagging}}</span></li>
+    <li><a class="t" href="#card">What goes on the microSD card</a><span class="n">{{p:card}}</span></li>
+
+    <li class="chap" data-n="3"><a class="t" href="#c3">Listening to Music</a><span class="n">{{p:c3}}</span></li>
+    <li><a class="t" href="#browse">Browsing your library</a><span class="n">{{p:browse}}</span></li>
+    <li><a class="t" href="#more">More ways to find music</a><span class="n">{{p:more}}</span></li>
+    <li><a class="t" href="#cf">Cover Flow</a><span class="n">{{p:cf}}</span></li>
+    <li><a class="t" href="#np">Now Playing</a><span class="n">{{p:np}}</span></li>
+    <li><a class="t" href="#lyrics">Lyrics and the visualizer</a><span class="n">{{p:lyrics}}</span></li>
+
+    <li class="chap" data-n="4"><a class="t" href="#c4">Ratings, Playlists and Shuffle</a><span class="n">{{p:c4}}</span></li>
+    <li><a class="t" href="#ratings">Rating songs and albums</a><span class="n">{{p:ratings}}</span></li>
+    <li><a class="t" href="#playlists">Playlists</a><span class="n">{{p:playlists}}</span></li>
+    <li><a class="t" href="#import">Importing playlists</a><span class="n">{{p:import}}</span></li>
+    <li><a class="t" href="#shuffle">Shuffling your library</a><span class="n">{{p:shuffle}}</span></li>
+    <li><a class="t" href="#queue">The queue, shuffle and repeat</a><span class="n">{{p:queue}}</span></li>
+
+    <li class="chap" data-n="5"><a class="t" href="#c5">EQ and Sound</a><span class="n">{{p:c5}}</span></li>
+    <li><a class="t" href="#eq3">Simple EQ</a><span class="n">{{p:eq3}}</span></li>
+    <li><a class="t" href="#eq">Advanced EQ</a><span class="n">{{p:eq}}</span></li>
+    <li><a class="t" href="#eqimport">Importing a preset</a><span class="n">{{p:eqimport}}</span></li>
+    <li><a class="t" href="#eqout">A different EQ for each output</a><span class="n">{{p:eqout}}</span></li>
+    <li><a class="t" href="#audio">Playback settings</a><span class="n">{{p:audio}}</span></li>
+
+    <li class="chap" data-n="6"><a class="t" href="#c6">Streaming</a><span class="n">{{p:c6}}</span></li>
+    <li><a class="t" href="#spinstall">Setting up Spotify</a><span class="n">{{p:spinstall}}</span></li>
+    <li><a class="t" href="#spuse">Using Spotify</a><span class="n">{{p:spuse}}</span></li>
+    <li><a class="t" href="#spdl">Spotify downloads</a><span class="n">{{p:spdl}}</span></li>
+    <li><a class="t" href="#radio">Internet Radio</a><span class="n">{{p:radio}}</span></li>
+    <li><a class="t" href="#airplay">AirPlay</a><span class="n">{{p:airplay}}</span></li>
+    <li><a class="t" href="#stream-config">Streaming Configuration</a><span class="n">{{p:stream-config}}</span></li>
+    <li><a class="t" href="#scrobble">Scrobbling to Last.fm and ListenBrainz</a><span class="n">{{p:scrobble}}</span></li>
+    <li><a class="t" href="#scrobble-options">Scrobbling options</a><span class="n">{{p:scrobble-options}}</span></li>
+
+    <li class="chap" data-n="7"><a class="t" href="#c7">Podcasts, Audiobooks and More</a><span class="n">{{p:c7}}</span></li>
+    <li><a class="t" href="#pods">Podcasts and audiobooks</a><span class="n">{{p:pods}}</span></li>
+    <li><a class="t" href="#pbv">Photos, books and videos</a><span class="n">{{p:pbv}}</span></li>
+    <li><a class="t" href="#games">Games</a><span class="n">{{p:games}}</span></li>
+
+    <li class="chap" data-n="8"><a class="t" href="#c8">Bluetooth and AirPods</a><span class="n">{{p:c8}}</span></li>
+    <li><a class="t" href="#bt">Bluetooth headphones</a><span class="n">{{p:bt}}</span></li>
+    <li><a class="t" href="#airpods">AirPods</a><span class="n">{{p:airpods}}</span></li>
+
+    <li class="chap" data-n="9"><a class="t" href="#c9">Settings</a><span class="n">{{p:c9}}</span></li>
+    <li><a class="t" href="#settings-controls">Controls</a><span class="n">{{p:settings-controls}}</span></li>
+    <li><a class="t" href="#appearance">Appearance</a><span class="n">{{p:appearance}}</span></li>
+    <li><a class="t" href="#display">Display</a><span class="n">{{p:display}}</span></li>
+    <li><a class="t" href="#cfset">Cover Flow settings</a><span class="n">{{p:cfset}}</span></li>
+    <li><a class="t" href="#power">Power and battery</a><span class="n">{{p:power}}</span></li>
+    <li><a class="t" href="#libset">Library &amp; Folders</a><span class="n">{{p:libset}}</span></li>
+
+    <li><a class="t" href="#lock">Lock Screen</a><span class="n">{{p:lock}}</span></li>
+    <li class="chap" data-n="10"><a class="t" href="#c10">Updates, Apps and Rockbox</a><span class="n">{{p:c10}}</span></li>
+    <li><a class="t" href="#update">Updating Q2 Pod</a><span class="n">{{p:update}}</span></li>
+    <li><a class="t" href="#apps">Installing apps over Wi-Fi</a><span class="n">{{p:apps}}</span></li>
+    <li><a class="t" href="#rockbox">Using Rockbox alongside Q2 Pod</a><span class="n">{{p:rockbox}}</span></li>
+    <li><a class="t" href="#custom-logo">Custom boot logo</a><span class="n">{{p:custom-logo}}</span></li>
+    <li><a class="t" href="#restore">Restoring stock firmware</a><span class="n">{{p:restore}}</span></li>
+
+    <li class="chap" data-n="11"><a class="t" href="#c11">Tips and Troubleshooting</a><span class="n">{{p:c11}}</span></li>
+    <li><a class="t" href="#tips">Things you might not know</a><span class="n">{{p:tips}}</span></li>
+    <li><a class="t" href="#trouble">Troubleshooting the Q2 and your library</a><span class="n">{{p:trouble}}</span></li>
+    <li><a class="t" href="#trouble-sound">Troubleshooting Cover Flow, sound and streaming</a><span class="n">{{p:trouble-sound}}</span></li>
+    <li><a class="t" href="#help">Getting help</a><span class="n">{{p:help}}</span></li>
+  </ol>
+</section>
+
+<!-- ============ 1 BASICS ============ -->
+<section class="chapter" style="page: ch1">
+  <div class="opener"><h1 id="c1">Q2 Pod Basics</h1><div class="num">1</div></div>
+  <p class="lead">Q2 Pod brings the iPod classic experience to the Shanling Q2. Read this chapter to learn its controls and find your way around.</p>
+  <p>Q2 Pod runs on top of Shanling’s own firmware. New to it? Start with <a href="#start">Start here: play your first song</a> in Chapter 2, then come back.</p>
+
+  <div class="sec">
+  <h2 id="glance">Q2 Pod at a glance</h2>
+  <p>Get to know the controls on the Q2:</p>
+  <div class="glance">
+    <div class="dev"></div>
+    <span class="lab l" style="top:0.78in;--w:1.42in">Touchscreen</span>
+    <span class="lab l" style="top:1.65in;--w:2.2in">Return</span>
+    <span class="lab l" style="top:2.21in;--w:1.6in">Previous</span>
+    <span class="lab l" style="top:2.71in;--w:1.9in">Play/Pause</span>
+    <span class="lab r" style="top:1.75in;--w:1.93in">Wheel</span>
+    <span class="lab r" style="top:2.08in;--w:2.1in">Next</span>
+    <span class="lab r" style="top:2.36in;--w:2.35in">Centre button</span>
+  </div>
+  </div>
+
+  <div class="sec">
+  <h2 id="essentials" class="pagebreak">Using the controls</h2>
+  <p>Six controls cover nearly everything: the wheel, Centre, Return, Play/Pause, Next and Previous.</p>
+  <table>
+    <thead><tr><th>To</th><th>Do this</th></tr></thead>
+    <tbody>
+      <tr><td>Turn on</td><td>Press Centre.</td></tr>
+      <tr><td>Turn off</td><td>Hold Centre, then confirm <b>Shut Down?</b></td></tr>
+      <tr><td>Turn the screen off (sleep)</td><td>Double-press Centre. On Now Playing, press once. Music keeps playing.</td></tr>
+      <tr><td>Wake the screen</td><td>Press Centre.</td></tr>
+      <tr><td>Scroll a list</td><td>Turn the wheel: one row per tick. Spin faster to speed up.</td></tr>
+      <tr><td>Choose the highlighted item</td><td>Press Centre.</td></tr>
+      <tr><td>Go back</td><td>Press Return.</td></tr>
+      <tr><td>Play or pause</td><td>Press Play/Pause, on any page.</td></tr>
+      <tr><td>Skip to the next or previous song</td><td>Press Next or Previous.</td></tr>
+      <tr><td>Change the volume</td><td>Turn the wheel outside a list.</td></tr>
+      <tr><td>Jump to Now Playing</td><td>Hold Return, from anywhere. Hold it again to go back.</td></tr>
+      <tr><td>See options for a song, album or playlist</td><td>Hold Play/Pause on it.</td></tr>
+      <tr><td>Open quick settings</td><td>Pull down from the top edge of the screen.</td></tr>
+    </tbody>
+  </table>
+  <p class="task">The Centre button does different things on each screen:</p>
+  <table class="three">
+    <thead><tr><th>Screen</th><th>Press</th><th>Double-press</th><th>Hold</th></tr></thead>
+    <tbody>
+      <tr><td>Menus and lists</td><td>Opens the highlighted item</td><td>Turns the screen off</td><td>Turns the Q2 off</td></tr>
+      <tr><td>Now Playing</td><td>Turns the screen off</td><td>Starts seeking (<a href="#np">Now Playing</a>)</td><td>Turns the Q2 off</td></tr>
+      <tr><td>Video</td><td>Starts or stops seeking, 10 s a tick</td><td>Does nothing more</td><td>Turns the Q2 off</td></tr>
+    </tbody>
+  </table>
+  <p>With <b>Single Press Scrub</b> on (<a href="#settings-controls">Controls</a>), Now Playing’s press and double-press swap, so it works as other pages do.</p>
+  </div>
+
+  <div class="sec">
+  <h2 id="centre">Sleep, shutdown and restarting</h2>
+  <div class="note"><p><span class="label">Sleep or shut down?</span> Sleep is the screen-off state: music keeps playing and one press wakes it. Shut down stops the Q2. A Q2 left asleep can power itself off later with <b>Standby Limit</b> (<a href="#power">Power and battery</a>).</p></div>
+  <div class="note important"><p><span class="label">If the Q2 seems dead:</span> if it won’t turn on, or the screen stays black and no button works, plug it into the charger, then hold Centre for 15 seconds. Keep holding through the shutdown prompt until it powers off and restarts.</p></div>
+  </div>
+
+  <div class="sec">
+  <h2 id="controls">Shortcuts</h2>
+  <p>Once the basics feel natural, these save time.</p>
+  <table>
+    <thead><tr><th>To</th><th>Do this</th></tr></thead>
+    <tbody>
+      <tr><td>Go back from Now Playing to where you were</td><td>After a hold of Return, press Return or hold it again. With <b>Hold Return: Home</b>, a hold goes Home instead, from anywhere but Home.</td></tr>
+      <tr><td>Song options</td><td>Hold Play/Pause on a song: queue, favourite, add to a playlist, or go to its album, artist or folder; on Now Playing, rate it too.</td></tr>
+      <tr><td>Album, artist, genre or folder options</td><td>Hold Play/Pause on it: queue, shuffle or add to a playlist. Albums can also be favourited and rated.</td></tr>
+      <tr><td>Search your songs</td><td>In Library, pull the list down until “Release to search” appears, then type. In the Classic theme, choose <b>Search</b>, the first row.</td></tr>
+      <tr><td>Skip to a point in a song</td><td>On Now Playing, double-press Centre, then turn: 5 s a tick (<a href="#np">Now Playing</a>).</td></tr>
+      <tr><td>Show lyrics full screen</td><td>Tap the lyrics. Tap again, or press Return, to go back.</td></tr>
+      <tr><td>Open Cover Flow’s settings</td><td>Hold Play/Pause on Home’s <b>Cover Flow</b> row.</td></tr>
+      <tr><td>Open the EQ</td><td>In quick settings, hold <b>Playback</b>.</td></tr>
+      <tr><td>Stop a wheel that keeps scrolling after you lift</td><td>Press Return twice quickly.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="sec">
+  <h2 id="ui">Finding your way around</h2>
+  <div class="pair">
+    <figure><img src="../../assets/screenshots/home-split.png" alt="Home in the Split layout: the menu on the left, the playing album’s cover on the right">Home (Minimal theme)</figure>
+    <figure><img src="../../assets/screenshots/home-classic.png" alt="Home in the Classic theme, with a glossy title bar">Home (Classic theme)</figure>
+  </div>
+  <p><b>Home</b> lists Now Playing, Library, Cover Flow, Folder, a shortcut, Streaming and Settings, beside the playing song’s cover. The list wraps at either end. A short Return on Home selects Now Playing; a second one opens it without changing playback.</p>
+  <ul>
+    <li><b>Library:</b> your music by Artists, Albums, Songs, Genres, Era and more, plus Playlists, Ratings, Shuffle and Games (<a href="#browse">Browsing your library</a>).</li>
+    <li><b>Cover Flow:</b> your albums as covers (<a href="#cf">Cover Flow</a>).</li>
+    <li><b>Folder:</b> the card’s folders, as they are on the card. With an OTG drive connected, choose SD or OTG first.</li>
+    <li><b>Shortcut:</b> Rockbox when it’s on the card, otherwise Favorites. <b>Shortcut</b> in <a href="#appearance">Appearance</a> changes it, or <b>None</b> removes the row.</li>
+    <li><b>Streaming:</b> TIDAL, Spotify, your card apps, Tidal Downloads, Internet Radio, AirPlay and Configuration (<a href="#c6">Chapter 6</a>).</li>
+    <li><b>Settings:</b> slides <b>Playback</b> and <b>System</b> into the list’s place, as an iPod’s submenu does.</li>
+  </ul>
+  <div class="sub">
+  <h3>The status bar</h3>
+  <p>Across the top: the play state, EQ, the time, Bluetooth, Wi-Fi and the battery. The Bluetooth codec (AAC, LDAC…) shows briefly as headphones connect.</p>
+  </div>
+  <div class="sub">
+  <h3>When the Q2 starts</h3>
+  <p>It opens on Home. With <b>Memory Playback → Location</b> your queue comes back, paused; <b>Track</b> starts the song from the beginning unless it resumes (a podcast or audiobook).</p>
+  </div>
+  </div>
+
+  <div class="sec">
+  <h2 id="menus">Menus and quick settings</h2>
+  <div class="sub">
+  <h3>Menus and lists</h3>
+  <ul>
+    <li><b>&gt;</b> marks a row that opens another list. Pages slide in from the right, and back out on Return.</li>
+    <li>Pause on a row and a title too long to fit scrolls so you can read it.</li>
+    <li>Spinning a long list shows the letter it sorts under, such as C for The Cure.</li>
+    <li>Library lists and settings stop at the end; pause, then turn again to wrap around.</li>
+    <li>Recent folders, albums, searches and menus reopen where you were, until power-off.</li>
+    <li>Sliders and fields such as brightness, Max Volume, balance, date and time and the sleep timer take the wheel: turn to change, then press Centre to go back or move to the next field, and choose OK. Next and Previous also move between fields.</li>
+    <li>In a pop-up, turn the wheel to move between OK and Cancel.</li>
+  </ul>
+  </div>
+  <div class="sub">
+  <h3>Quick settings</h3>
+  <p>Pull down from the top edge of the screen. The wheel sets the brightness; hold Play/Pause to switch it to the volume, and again to switch back (your choice is kept). Tap Wi-Fi or Bluetooth to turn it on or off; hold its icon to open its settings. Hold <b>Playback</b> to open the EQ. <b>Output Options</b> switches the headphone jack to Line Out for an amplifier or powered speakers. Line Out sets the volume to maximum, so the Q2 asks first; tap it again to go back before you plug in headphones.</p>
+  </div>
+  </div>
+
+  <div class="sec">
+  <h2 id="features">What Q2 Pod adds</h2>
+  <p>With Q2 Pod you can:</p>
+  <ul>
+    <li>Browse with an iPod-style Home, menus, Now Playing and Cover Flow, in your choice of theme, accent colour and layout, with Light Mode and Night Shift</li>
+    <li>Scroll with a wheel that follows your finger, in menus that remember where you were</li>
+    <li>Shape the sound with three simple tone sliders, or up to 30 EQ bands with a live curve and AutoEQ presets</li>
+    <li>Stream Spotify (Premium), AirPlay and Internet Radio, and install apps and updates over Wi-Fi</li>
+    <li>Rate songs and albums, edit playlists, shuffle by song, album or folder, and crossfade between albums</li>
+    <li>Read synced lyrics, download lyrics and covers, and send your listens to Last.fm or ListenBrainz</li>
+    <li>Resume podcasts and audiobooks where you stopped, and keep photos, books, videos and games on the card</li>
+    <li>Use AirPods stem controls, ear detection and two-way volume</li>
+    <li>Look after the battery with an 80% charge limit, a Standby limit and a sleep timer, and keep the clock set through power-off</li>
+  </ul>
+  </div>
+
+</section>
+
+<!-- ============ 2 SETTING UP ============ -->
+<section class="chapter" style="page: ch2">
+  <div class="opener"><h1 id="c2">Setting Up</h1><div class="num">2</div></div>
+  <p class="lead">Install Q2 Pod, copy your music to the card and play your first album, in about ten minutes.</p>
+
+  <div class="sec">
+  <h2 id="start">Start here: play your first song</h2>
+  <p>Follow these steps in order. Each links to more detail if you need it.</p>
+  <ol class="steps">
+    <li><b>Install Q2 Pod</b> (<a href="#install">Installing Q2 Pod</a>). The Q2 restarts and opens on Q2 Pod’s Home screen.</li>
+    <li><b>Plug in your headphones.</b> Any 3.5 or 4.4 mm headphones will do. For Bluetooth, see <a href="#bt">Chapter 8</a>.</li>
+    <li><b>Copy your music</b> to the card over USB-C (<a href="#addmusic">Adding music</a>).</li>
+    <li><b>Eject the card</b> on your computer before you unplug the Q2, so the copy finishes.</li>
+    <li><b>Scan your library:</b> on the Q2, choose <b>Library → Update Library → Scan music now</b>. When it’s done, Albums, Artists and Songs fill in.</li>
+    <li><b>Play an album:</b> choose <b>Library → Albums</b> and press Centre on one. It plays and Now Playing opens.</li>
+  </ol>
+  <p>That’s it. The rest of this guide is there when you want it.</p>
+  </div>
+
+  <div class="sec">
+  <h2 id="install">Installing Q2 Pod</h2>
+  <p><b>You need:</b> a Shanling Q2 with a microSD card, a USB-C cable, and a computer with internet.</p>
+  <div class="note important"><p><span class="label">Important:</span> Charge the Q2 before you start. Only insert or remove the card while the Q2 is fully shut down (not asleep), or the card can be corrupted.</p></div>
+  <p class="task">To install Q2 Pod:</p>
+  <ol class="steps">
+    <li>Download <code>update.tar</code> from the latest release at github.com/DiamondBond/q2-pod/releases/latest.</li>
+    <li>Plug the Q2 into your computer with the USB-C cable. The card shows up as a drive.</li>
+    <li>Copy <code>update.tar</code> to the <b>root</b> of the card (not inside a folder), then eject and unplug.</li>
+    <li>On the Q2, choose <b>System settings → System Update → TF card update</b>. Leave the card in until the Q2 restarts.</li>
+  </ol>
+  <div class="note"><p><span class="label">Tip:</span> On the old Legacy build? Network update can’t move you to this one. Install <code>update.tar</code> by hand once, as above.</p></div>
+  </div>
+
+  <div class="sec">
+  <h2 id="addmusic">Adding music</h2>
+  <p class="task">To add music:</p>
+  <ol class="steps">
+    <li>Copy your music to the card over USB-C, in any folders you like.</li>
+    <li>On the Q2, choose <b>Library → Update Library → Scan music now</b>.</li>
+  </ol>
+  <p>To copy over Wi-Fi instead, choose <b>System settings → Network → Wi-Fi File Transfer</b> and open the address it shows in a browser; <b>Upload Folder</b> keeps your folders.</p>
+  <p>The Library lists every song the scan finds. Settings, ratings, play counts and resume points are kept on the Q2 itself, so they stay when you swap cards.</p>
+  <div class="sub">
+  <h3>Adding a few albums later</h3>
+  <p>Choose <b>Library → Update Library → Scan specified folders</b>, tick the folders you copied to, and press <b>Scan</b>. Open a folder, such as <code>Music</code>, to tick the folders inside it; ticks stay as you move between folders. Ticking a whole folder rereads every song in it, as long as a full update.</p>
+  </div>
+  <div class="sub">
+  <h3>A large library</h3>
+  <p>Shanling rates the Q2 for 20,000 songs. Q2 Pod scans past that, but a much larger library is slower and isn’t guaranteed to work. The scan can sit at <b>No.0</b> for a long time while it reads the folders: leave it running, or press Return to stop. On a very large card, Songs, Albums and Artists may not list everything; Folder still plays every file.</p>
+  </div>
+  <div class="sub">
+  <h3>Hiding a folder</h3>
+  <p>To keep a folder out of Songs, Albums, Artists, Cover Flow and library shuffle, put an empty file named <code>database.ignore</code> in it and run Update Library. Its songs still play from Folder and playlists. An empty <code>database.unignore</code> lets a subfolder back in. Either name can start with a dot, to hide it from other players.</p>
+  </div>
+  </div>
+
+  <div class="sec">
+  <h2 id="tagging">Tagging your music</h2>
+  <p>The library is built from your files’ tags. Fix tags on a computer (Mp3tag, MusicBrainz Picard or foobar2000), then run <b>Update Library</b> and <b>Refresh Cover Flow</b> (<a href="#cfset">Cover Flow settings</a>).</p>
+  <ul>
+    <li><b>An album is its name plus its Album Artist.</b> Give every track on an album the same Album Artist: a track with a different one (“Artist; Guest”), or none, becomes an album of its own. Put guests in the track’s Artist or Title, and use one Album Artist such as “Various Artists” for a compilation.</li>
+    <li><b>No Album Artist on any track:</b> the album’s folder tells it apart, and disc folders (<code>CD1</code>, <code>Disc 2</code>) count as one album. Two albums with the same name in one folder then merge, so give each its own folder or an Album Artist.</li>
+    <li><b>The Artists list</b> groups by Album Artist (the default) or Artist (<a href="#libset">Library &amp; Folders</a>). That changes only which artist rows you see, never how albums are split.</li>
+        <li><b>A song showing its genres as its title:</b> run Update Library once. A song already in a playlist keeps the old title until you add it again.</li>
+  </ul>
+  </div>
+
+  <div class="sec">
+  <h2 id="card">What goes on the microSD card</h2>
+  <p>Folders go at the card’s root, in any capitalisation; each adds its own Library row when present. Other names, such as <code>Images/</code>, aren’t picked up.</p>
+  <table class="paths">
+    <thead><tr><th>Path</th><th>What it is</th><th>Made by</th></tr></thead>
+    <tbody>
+      <tr><td><code>Podcasts/</code>, <code>Audiobooks/</code></td><td>One folder per show or book; they resume and never count as plays</td><td>You</td></tr>
+      <tr><td><code>Photos/</code></td><td><code>.jpg</code>, <code>.jpeg</code>, <code>.png</code> (JPEG up to 6 MB, PNG 1 MB); subfolders are albums</td><td>You</td></tr>
+      <tr><td><code>Books/</code></td><td><code>.txt</code>, <code>.epub</code> (no DRM); one level of subfolders</td><td>You</td></tr>
+      <tr><td><code>Videos/</code></td><td><code>.mp4</code>, <code>.m4v</code>, <code>.mkv</code>, <code>.avi</code>, <code>.mov</code>, <code>.mpg</code>; one level of subfolders</td><td>You</td></tr>
+      <tr><td><code>EQ/</code></td><td>AutoEQ and Equalizer APO presets to import</td><td>You</td></tr>
+      <tr><td><code>Radio/</code></td><td>Internet Radio playlists, <code>.m3u</code> and <code>.pls</code></td><td>Both</td></tr>
+      <tr><td><code>lockscreenimage/</code></td><td>Up to 5 lock screen images</td><td>You</td></tr>
+      <tr><td><code>_explaylist_data/</code></td><td>M3U playlists to import, and playlist pictures</td><td>Both</td></tr>
+      <tr><td><code>database.ignore</code></td><td>Hides a folder from the Library’s lists (<a href="#addmusic">Adding music</a>)</td><td>You</td></tr>
+      <tr><td><code>.scrobble.ini</code></td><td>Scrobble accounts (<a href="#scrobble">Scrobbling</a>)</td><td>You</td></tr>
+      <tr><td><code>.scrobbler.log</code>, <code>.sent</code></td><td>Every listen, in Rockbox’s format, and those already uploaded</td><td>Q2 Pod</td></tr>
+      <tr><td><code>.ratings.tsv</code></td><td>A copy of your ratings, to read on a computer</td><td>Q2 Pod</td></tr>
+      <tr><td><code>.coverflow/</code></td><td>Cover Flow’s artwork, and playlist pictures</td><td>Q2 Pod</td></tr>
+      <tr><td><code>.photos/</code>, <code>.books/</code></td><td>Photo thumbnails, and EPUBs converted to text</td><td>Q2 Pod</td></tr>
+      <tr><td><code>.sldp/</code></td><td>Shanling’s own cover cache</td><td>Stock</td></tr>
+      <tr><td><code>.spotify/</code></td><td>The Spotify add-on; <code>cache/</code> holds your login and downloads</td><td>You</td></tr>
+      <tr><td><code>.tidal/</code></td><td>Tidal songs you’ve downloaded or played, to replay offline</td><td>Q2 Pod</td></tr>
+    </tbody>
+  </table>
+  <p>You can delete <code>.coverflow/</code>, <code>.photos/</code> and <code>.books/</code> to free space; Q2 Pod rebuilds them as needed. Cover Flow and Photos need 16 MB free. Don’t delete <code>.spotify/cache/</code> or <code>.tidal/</code>: that signs you out or removes offline songs. Their size is set in <a href="#stream-config">Streaming Configuration</a>.</p>
+  </div>
+
+</section>
+
+<!-- ============ 3 LISTENING ============ -->
+<section class="chapter" style="page: ch3">
+  <div class="opener"><h1 id="c3">Listening to Music</h1><div class="num">3</div></div>
+  <p class="lead">Find music in your library, see what’s playing, read along with the lyrics, or flip through your albums by cover.</p>
+
+  <div class="sec">
+  <h2 id="browse">Browsing your library</h2>
+  <p>Choose <b>Library</b> from Home, then a list. Press Centre on a song to play it, with the rest of its list after it.</p>
+  <table>
+    <thead><tr><th>Library row</th><th>What it lists</th></tr></thead>
+    <tbody>
+      <tr><td>Artists</td><td>Each artist opens on their albums, with Songs one tap away</td></tr>
+      <tr><td>Albums, Songs, Genres</td><td>Your whole library, alphabetically</td></tr>
+      <tr><td>Era</td><td>Each decade with dated albums, oldest first (below)</td></tr>
+      <tr><td>Long Songs</td><td>Songs over 10 minutes, longest first (below)</td></tr>
+      <tr><td>Playlists, Ratings</td><td>See <a href="#c4">Chapter 4</a></td></tr>
+      <tr><td>Recently Added, Recent, Most Played, Hi-Res</td><td>Your newest songs, what you played lately, your 100 most played, and hi-res files</td></tr>
+      <tr><td>Shuffle</td><td>Shuffle the whole library (<a href="#shuffle">Shuffling your library</a>)</td></tr>
+      <tr><td>Podcasts, Audiobooks, Photos, Books, Videos</td><td>Shown when the card has those folders (<a href="#c7">Chapter 7</a>)</td></tr>
+      <tr><td>Games</td><td>Sudoku, Vortex, Solitaire, Snake and your installed games</td></tr>
+      <tr><td>Upload Scrobbles, Update Library</td><td>See <a href="#scrobble">Scrobbling</a> and <a href="#addmusic">Adding music</a></td></tr>
+    </tbody>
+  </table>
+  <div class="sub">
+  <h3>Searching</h3>
+  <p>Pull the Library list down from the top until “Release to search” appears, then type. In the Classic theme, choose <b>Search</b>, the first row. It finds songs, artists, albums and genres. Close spellings and words that sound alike count too, listed under the exact matches: “weekend” finds The Weeknd. When the words are an artist’s or an album’s name, that row comes first. In Cover Flow, turn fast to jump an initial at a time.</p>
+  </div>
+  </div>
+
+  <div class="sec">
+  <h2 id="more">More ways to find music</h2>
+  <div class="sub">
+  <h3>Era</h3>
+  <p><b>Library → Era</b> lists each decade that has dated albums, with how many it holds. A decade opens <b>Play All</b> (its albums by year), <b>Shuffle</b> and its albums; Centre on one shows its tracks in Cover Flow. An album’s year is its latest track’s Year tag; albums without one are left out.</p>
+  </div>
+  <div class="sub">
+  <h3>Long Songs</h3>
+  <p><b>Library → Long Songs</b> lists songs over 10 minutes with their length. The first time, it measures any song without a length (“Measuring songs… n/N”); later it lists them at once. Cancel, or leaving, keeps what was measured, and with <b>Scan Song Durations</b> on (<a href="#cfset">Cover Flow settings</a>) the measuring finishes in the background.</p>
+  </div>
+  <div class="sub">
+  <h3>Folder</h3>
+  <p>Home’s <b>Folder</b> shows the card as it is. Return goes up a level, and from the card’s root back to Home. <b>Folder Root</b> (<a href="#libset">Library &amp; Folders</a>) opens a folder of your choice instead.</p>
+  </div>
+  </div>
+
+  <div class="sec">
+  <h2 id="cf"><img class="hicon" src="../../assets/icons/menu_coverflow.png" alt="">Cover Flow</h2>
+  <p>Cover Flow shows your albums as covers to flip through. Run <b>Update Library</b> first. The first time it opens it prepares the artwork; <b>Cancel</b> keeps what’s done, and later opens add only new albums and retry any they couldn’t finish.</p>
+  <table>
+    <thead><tr><th>To</th><th>Do this</th></tr></thead>
+    <tbody>
+      <tr><td>Browse</td><td>Turn the wheel, or swipe: the covers follow your finger and glide on after a flick. Touch them to stop.</td></tr>
+      <tr><td>Bring a cover to the middle</td><td>Tap it.</td></tr>
+      <tr><td>See an album’s songs</td><td>Press Centre, or tap the middle cover.</td></tr>
+      <tr><td>Move quickly</td><td>Keep turning fast: covers speed up to 20 albums a second, and Album and Artist sorts then go by initial, the letter shown large. Slow down to go album by album.</td></tr>
+      <tr><td>Rate, queue or favourite an album</td><td>Hold Play/Pause on it. It can also go to the album’s artist.</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li><b>Where it opens:</b> on the playing song’s album; with nothing queued, on the album you last stopped at.</li>
+    <li><b>Order:</b> by album title, ignoring a leading “The”, “A” or “An”; <b>Sort</b> changes it (<a href="#cfset">Cover Flow settings</a>).</li>
+    <li><b>Artwork:</b> embedded art first, then a <code>cover</code> or <code>folder</code> image (<code>.jpg</code>, <code>.png</code> or <code>.webp</code>) in the album’s folder, otherwise a grey disc. A folder holding several albums doesn’t lend its image to any of them.</li>
+    <li><b>Audiobooks</b> stay out: an album of <code>.m4b</code> files, or one under <code>Audiobooks/</code>.</li>
+    <li><b>Go to Album</b> in a song’s options opens its album in Cover Flow.</li>
+  </ul>
+  </div>
+
+  <div class="sec">
+  <h2 id="np">Now Playing</h2>
+  <div class="pair">
+    <figure><img src="../../assets/screenshots/now-playing.png" alt="Now Playing in the Minimal theme">Minimal</figure>
+    <figure><img src="../../assets/screenshots/now-playing-classic.png" alt="Now Playing in the Classic theme, with the cover turned at an angle over its reflection">Classic</figure>
+  </div>
+  <p>Now Playing shows the song’s place in the queue (“25 of 40”), its cover and details, the play mode and heart buttons, and a progress bar. In Classic the cover leans over its reflection, as on an iPod classic. Tap the cover to see it full screen. Swipe for lyrics, the song’s details and the visualizer; the dots show which page you’re on.</p>
+  <table>
+    <thead><tr><th>To</th><th>Do this</th></tr></thead>
+    <tbody>
+      <tr><td>See the song’s options</td><td>Hold Play/Pause: the queue, rating, favourites, playlists, shuffle and repeat.</td></tr>
+      <tr><td>Rate the song, or make it a favourite</td><td>Hold the heart, turn to 0–5 hearts, and press Centre. A tap makes it a favourite.</td></tr>
+      <tr><td>Skip to a point in the song</td><td>Double-press Centre, then turn: 5 s a tick. Double-press, press Return, touch the screen or wait 3 s to jump there. Paused, it stays paused.</td></tr>
+      <tr><td>Change the playback speed</td><td>Use the speed control. It applies to every file in that folder (not its subfolders), wherever it plays from, and is kept; normal speed resets it.</td></tr>
+      <tr><td>Turn the screen off, or go back</td><td>Press Centre once to turn the screen off. If you came by holding Return, hold it again to go back.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="sec">
+  <h2 id="lyrics">Lyrics and the visualizer</h2>
+  <p>For synced lyrics, put the song’s <code>.lrc</code> file in the same folder as the song; embedded lyrics may not show. Or, on Wi-Fi, open <b>⋯</b> on Now Playing: <b>Download Cover &amp; Lyrics</b> finds them for the playing song, and <b>Download Album Lyrics</b> fills in its album’s missing ones.</p>
+  <ul>
+    <li><b>Scroll</b> with the wheel. Lyrics stay where you leave them until you leave Now Playing or the song changes.</li>
+    <li><b>Full screen:</b> tap the lyrics; tap again, or press Return, to go back.</li>
+    <li><b>Keep the screen on</b> while you read along: turn on <b>Smart Awake</b> (<a href="#display">Display</a>).</li>
+  </ul>
+  <div class="sub">
+  <h3>Visualizer</h3>
+  <p>Swipe Now Playing to its fourth page for <b>Spectrum</b>, <b>Oscilloscope</b>, <b>VU Meters</b> or <b>Halo</b>. Tap to switch; your choice is kept. It follows what you hear, EQ included.</p>
+  </div>
+  </div>
+
+
+</section>
+
+<!-- ============ 4 RATINGS PLAYLISTS SHUFFLE ============ -->
+<section class="chapter" style="page: ch4">
+  <div class="opener"><h1 id="c4">Ratings, Playlists and Shuffle</h1><div class="num">4</div></div>
+  <p class="lead">Rate what you love, gather songs into playlists, and choose how your music plays.</p>
+
+  <div class="sec">
+  <h2 id="ratings">Rating songs and albums</h2>
+  <p>Every song and album can have 0 to 5 hearts. Five hearts is a favourite: <b>Add to Favourites</b> gives five hearts, and rating five adds a favourite.</p>
+  <table>
+    <thead><tr><th>To</th><th>Do this</th></tr></thead>
+    <tbody>
+      <tr><td>Rate a song</td><td>Hold the heart on Now Playing, or hold Play/Pause on Now Playing and choose <b>Rate</b>. Turn the wheel, then press Centre to save or Return to leave it. Tap a heart to save that many; tap the rating it already has to clear it.</td></tr>
+      <tr><td>Favourite a song, or undo it</td><td>Tap the heart on Now Playing. A song rated 1 to 4 shows its number on the empty heart.</td></tr>
+      <tr><td>Rate an album</td><td>Hold Play/Pause on it in Cover Flow, Albums or an artist’s albums, then choose <b>Rate Album</b>. <b>Add to Favourites</b> gives it five hearts and makes all its songs favourites; <b>Remove from Favourites</b> undoes both.</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li><b>Library → Ratings</b> lists <b>Top Rated</b> (4 and 5 hearts), <b>Loved</b> (5), <b>All Rated</b> and <b>Disliked</b> (1). A row plays the list from that song. Home’s <b>Favorites</b> shortcut lists the Loved songs.</li>
+    <li><b>Library → Ratings → Albums</b> shows your rated albums in Cover Flow. Its <b>Sort</b> card cycles Rating, Album, Artist, Year and Most Played.</li>
+    <li>Ratings survive Update Library, but not moving, renaming or retagging the file or album.</li>
+    <li>The card keeps a copy as <code>.ratings.tsv</code>, to read on a computer. Editing it changes nothing on the Q2.</li>
+    <li>With a card app that supports it, such as Jellyfin, the heart also favourites the song in the app.</li>
+  </ul>
+  </div>
+
+  <div class="sec">
+  <h2 id="playlists">Playlists</h2>
+  <p>In <b>Library → Playlists</b>, <b>New Playlist</b> makes one. To add songs, hold Play/Pause on a song, album or artist and add it to a playlist. A playlist’s <b>More</b> menu (its three dots, or hold Play/Pause and choose <b>More…</b>) has <b>Rename</b>, <b>Delete Playlist</b> and <b>Edit Playlist</b>.</p>
+  <p class="task">While editing a playlist:</p>
+  <table>
+    <thead><tr><th>To</th><th>Do this</th></tr></thead>
+    <tbody>
+      <tr><td>Choose a song</td><td>Turn the wheel.</td></tr>
+      <tr><td>Move it</td><td>Press Previous to move it up, Next to move it down. Centre also offers <b>Move Up</b> and <b>Move Down</b>.</td></tr>
+      <tr><td>Remove it</td><td>Press Centre, then <b>Remove from Playlist</b>. It asks first.</td></tr>
+      <tr><td>Add songs</td><td><b>Add Songs</b> opens a picker. Its <b>Search</b> row finds songs by title, artist or album, and stays open while you add several. It lists the first 500 songs, A to Z; when more match, its last row, <b>Search for more songs</b>, opens the search too.</td></tr>
+      <tr><td>Finish</td><td><b>Done</b> or Return. Every edit saves as you go; there’s no undo.</td></tr>
+    </tbody>
+  </table>
+  <p>Changes apply the next time the playlist loads; the queue that’s playing keeps its order. Only local playlists can be edited.</p>
+  <div class="sub">
+  <h3>Selecting several playlists (Classic)</h3>
+  <p>In the Classic theme, <b>New Playlist…</b> and <b>Select Playlists…</b> head the list. In Select Playlists, Centre marks a playlist (again clears it); <b>Select All</b> marks every one. <b>Export</b> or <b>Delete</b> acts on the marked playlists (Delete asks first), <b>Import Playlists</b> imports, and <b>Done</b> or Return finishes.</p>
+  </div>
+  <div class="sub">
+  <h3>Playlist pictures</h3>
+  <p>In Classic with <b>Row Art</b> on, and in Playlist View: Cover Flow, each playlist shows a picture. To use your own, put a <code>.jpg</code> or <code>.png</code> named after the playlist (<code>Road Trip.jpg</code>), up to 12 megapixels, in the card’s <code>_explaylist_data</code> folder; write <code>_</code> for any of <code>\ / : * ? " &lt; &gt; |</code>. A larger picture is passed over. Otherwise it’s the first four album covers among its songs, in the order they were added, repeated when there are fewer. Pictures fill in as the list opens; <b>Refresh Cover Flow</b> makes them all again.</p>
+  </div>
+  <div class="sub">
+  <h3>Playlists as covers</h3>
+  <p>With <b>Playlist View: Cover Flow</b> (<a href="#cfset">Cover Flow settings</a>), Playlists opens as covers, with the name and song count under the middle one. Centre opens a playlist; hold Play/Pause on a cover for its queue and More options, <b>New Playlist</b> and, in Classic, <b>Select Playlists…</b>. A song played from a cover has no <b>Delete</b> in Now Playing’s More, since that would delete it from your library.</p>
+  </div>
+  </div>
+
+  <div class="sec">
+  <h2 id="import">Importing playlists</h2>
+  <p>The Q2 imports <code>.m3u</code> playlists only from the <code>_explaylist_data</code> folder at the card’s root. Export a playlist once to create it, or make the folder yourself.</p>
+  <p class="task">To import playlists:</p>
+  <ol class="steps">
+    <li>Copy your <code>.m3u</code> files into <code>_explaylist_data</code>.</li>
+    <li>Choose <b>Import</b> in <b>Library → Playlists</b> (in Classic, in <b>Select Playlists…</b>).</li>
+  </ol>
+  <ul>
+    <li><b>Every file is imported:</b> keep only the ones you want in the folder. A playlist with the same name is replaced, not doubled.</li>
+    <li><b>One song per line:</b> paths such as <code>A:\Music\Artist\Album\01 Song.m4a</code>, as iTunes exporters write them, or <code>/mnt/mmc/Music/…</code>.</li>
+    <li><b>Comment lines</b> must contain <code>#EXT</code>, such as <code>#EXTM3U</code> and <code>#EXTINF</code>. Any other line starting with <code>#</code> shows as a broken song, so delete it.</li>
+    <li><b>Long playlists take time,</b> and the Q2 doesn’t respond meanwhile. One that runs past 15 minutes restarts the Q2, so import a few at a time.</li>
+    <li><b>Up to 100 playlists.</b> For more, open the <code>.m3u</code> files from Folder, in any folder: they play without importing, but can’t be edited. An imported playlist is kept on the Q2, so its file can be deleted afterwards.</li>
+  </ul>
+  </div>
+
+  <div class="sec">
+  <h2 id="shuffle">Shuffling your library</h2>
+  <p><b>Library → Shuffle</b> shuffles every song except audiobooks, podcasts and hidden folders:</p>
+  <table>
+    <thead><tr><th>Choose</th><th>What plays</th></tr></thead>
+    <tbody>
+      <tr><td>Shuffle Songs</td><td>Every song once, in a shuffled order. When all have played, it shuffles again and carries on.</td></tr>
+      <tr><td>Shuffle Albums</td><td>Every album once, in a shuffled order, each in disc and track order, then stops.</td></tr>
+      <tr><td>Shuffle Folders</td><td>The same by folder, each in path order.</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li>Shuffle Albums and Shuffle Folders can take a while to start on a large library.</li>
+    <li>Shuffle Songs is one-off: the next album or song you pick plays in the play mode you had before. A restart during it leaves the play mode on Shuffle.</li>
+    <li><b>Shuffle</b> in an album, artist, genre, folder or playlist’s options shuffles just its songs.</li>
+  </ul>
+  </div>
+
+  <div class="sec">
+  <h2 id="queue">The queue, shuffle and repeat</h2>
+  <p>On Now Playing, hold Play/Pause and choose <b>View Queue</b> to see what plays next: up to 500 songs ahead while shuffling. Hold Play/Pause on a song there to play it next. The same menu sets <b>Shuffle</b>, <b>Repeat</b> and <b>Group by: Album / Folder</b>; changes keep the playing song where it is.</p>
+  <table>
+    <thead><tr><th>Shuffle</th><th>How the queue plays</th></tr></thead>
+    <tbody>
+      <tr><td>Off</td><td>Albums in the order they first appear, each in order</td></tr>
+      <tr><td>All Songs</td><td>Every song in one shuffled order</td></tr>
+      <tr><td>Songs in Album</td><td>Albums in order, the songs of each shuffled</td></tr>
+      <tr><td>Albums</td><td>Albums shuffled, each in order</td></tr>
+      <tr><td>Albums and Songs</td><td>Albums shuffled, and the songs of each shuffled</td></tr>
+    </tbody>
+  </table>
+  <table>
+    <thead><tr><th>Repeat</th><th>What happens at the end</th></tr></thead>
+    <tbody>
+      <tr><td>Play One Song</td><td>Stops after the song</td></tr>
+      <tr><td>Play One Album</td><td>Stops after the album</td></tr>
+      <tr><td>Play All</td><td>Stops after the queue</td></tr>
+      <tr><td>Repeat Song, Album or All</td><td>Plays the song, album or queue again</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li><b>A shuffle plays every song once</b> before any repeats, and is shuffled afresh each time round.</li>
+    <li><b>Next</b> always goes to the next song, even in Play One Song and Repeat Song; in the album modes it stays in the album. <b>Previous</b> follows what you actually played.</li>
+    <li><b>Albums</b> are told apart as in Cover Flow (<a href="#tagging">Tagging</a>); with <b>Group by: Folder</b>, each folder is a group instead, and the menu says Folder for Album.</li>
+    <li><b>Next Album</b> and <b>Previous Album</b> head the menu while Shuffle is Albums, or Albums and Songs.</li>
+    <li>Choosing a play mode with Now Playing’s button clears these options, except during Shuffle Albums or Folders.</li>
+    <li>Your queue, options and history come back after a restart, skipping missing files. A queue over 999 songs loses its shuffled order: start it again from Library → Shuffle.</li>
+  </ul>
+  </div>
+
+</section>
+
+<!-- ============ 5 EQ ============ -->
+<section class="chapter" style="page: ch5">
+  <div class="opener"><h1 id="c5">EQ and Sound</h1><div class="num">5</div></div>
+  <p class="lead">Shape the sound with three simple sliders or up to 30 bands, load a preset made for your headphones, and choose how songs flow into each other.</p>
+  <p>Choose <b>Playback → EQ</b>, or hold <b>Playback</b> in quick settings. It opens on <b>Simple</b>; <b>Advanced</b> is the other tab. Tap a tab, or turn the wheel past the top and press Centre. One EQ plays at a time, Simple or Advanced, and each keeps its own settings. The status bar shows <b>EQ</b> while one is on (not in the Classic theme).</p>
+
+  <div class="sec">
+  <h2 id="eq3">Simple EQ</h2>
+  <p>A tone control, after Apple’s AirPods EQ: <b>Low</b>, <b>Mid</b> and <b>High</b>, each −6 to +6 dB in 0.5 dB steps. Boosts get a matching preamp cut, so loud settings don’t clip.</p>
+  <table>
+    <thead><tr><th>To</th><th>Do this</th></tr></thead>
+    <tbody>
+      <tr><td>Set a slider</td><td>Turn to it, press Centre, turn, then press Centre or Return. Or drag it.</td></tr>
+      <tr><td>Turn Simple on or off</td><td>Choose <b>Enabled</b>. On turns Advanced off. Edits made while it’s off are kept for later. While the page is open, Off keeps the headroom cut, so comparing isn’t suddenly louder.</td></tr>
+      <tr><td>Use a stock preset</td><td>Choose <b>Presets</b> (Pop, Rock, Jazz and so on). It plays straight away in Advanced, and the sliders dim. Move a slider to go back to Simple.</td></tr>
+      <tr><td>Reset</td><td>Choose <b>R</b>: all three go to 0 dB.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="sec">
+  <h2 id="eq">Advanced EQ</h2>
+  <p>A parametric EQ with a live curve. Its ten default bands (31 Hz to 16 kHz) work as a graphic EQ: pick a gain and the band turns on.</p>
+  <table>
+    <thead><tr><th>Row</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td>Curve</td><td>The response, drawn as you edit, with a ring on each band.</td></tr>
+      <tr><td>Bands</td><td>Peaking, Low shelf or High shelf, with frequency, gain (−24 to +24 dB), Q, on/off and channel (both, L or R). Tap a frequency or Q to type it, or step with <b>Raise</b> and <b>Lower</b>.</td></tr>
+      <tr><td>Preamp</td><td><b>Auto</b> cuts just enough for the boosts at the playing sample rate, shown as e.g. <b>Auto (44.1: -9.2 / 48: -8.8)</b>. It isn’t a limiter. Or pick +12 to −24 dB, which plays the same at every rate and can clip with large boosts.</td></tr>
+      <tr><td>Balance</td><td>L 12.0 dB to R 12.0 dB in 0.5 dB steps; <b>R 1.0 dB</b> plays the left 1 dB quieter.</td></tr>
+      <tr><td>Presets</td><td><b>Stock presets</b> loads Shanling’s curves into the ten bands. <b>Import from SD /EQ</b> loads AutoEQ files (below). <b>Rename a preset</b> edits a saved preset’s name; Return keeps the old one. <b>Save editor preset</b> saves the bands as Manual 01–10; <b>Delete a preset</b> removes one.</td></tr>
+      <tr><td>Apply changes</td><td>Edits and presets play only once you choose this.</td></tr>
+      <tr><td>Enabled</td><td>Turns Advanced on or off at once. On turns Simple off.</td></tr>
+      <tr><td>Reset to defaults</td><td>Flattens the bands, preamp and balance; choose Apply changes to hear it. Enabled and saved presets stay.</td></tr>
+      <tr><td>EQ per Output</td><td>Each output keeps its own EQ (<a href="#eqout">below</a>).</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="sec">
+  <h2 id="eqimport">Importing a preset</h2>
+  <p class="task">To use an AutoEQ or Equalizer APO preset for your headphones:</p>
+  <ol class="steps">
+    <li>Copy its <code>.txt</code> file to the <code>EQ</code> folder at the card’s root. <code>Channel: L</code>, <code>R</code> and <code>all</code> sections work.</li>
+    <li>In Advanced, choose <b>Presets → Import from SD /EQ</b>, then the file. Long lists have <b>Next page</b> and <b>Previous page</b>.</li>
+    <li>Choose the saved preset, then <b>Apply changes</b>, and set <b>Enabled</b> to On.</li>
+  </ol>
+  </div>
+
+  <div class="sec">
+  <h2 id="eqout">A different EQ for each output</h2>
+  <p>With <b>EQ per Output</b> on, the 3.5 mm jack, the 4.4 mm jack, USB and each Bluetooth device keep their own EQ, Simple or Advanced. It’s off by default.</p>
+  <ul>
+    <li>Listen on an output, then set its EQ as usual. The EQ page names the output, and that EQ returns whenever the output takes over.</li>
+    <li>A new output starts with the EQ that was playing.</li>
+    <li>With both jacks in, the one plugged in last plays, with its EQ.</li>
+    <li>Up to 32 Bluetooth devices are remembered, even if you pair one again.</li>
+    <li>Turn it off to go back to one EQ: the one playing stays.</li>
+  </ul>
+  </div>
+
+  <div class="sec">
+  <h2 id="audio">Playback settings</h2>
+  <p>In <b>Playback</b>:</p>
+  <table>
+    <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td>Gapless</td><td>Plays albums without gaps. Encoder padding is removed from MP3 (with a gapless tag), AAC in M4A, Opus and Vorbis; intentional silence stays. Keep it on.</td></tr>
+      <tr><td>Crossfade</td><td>Fades one song into the next, 1–15 s (5 s by default). Turn all the way down for Off; Centre turns it on or off. Only between different albums, so albums stay gapless. Needs Gapless. Off by default.</td></tr>
+      <tr><td>Memory Playback</td><td>Brings your queue back, paused, at start-up: Track at the start of the song, Location where you stopped.</td></tr>
+      <tr><td>Resume Songs</td><td>Songs this long or longer pick up where you stopped, as podcasts do: 20 to 120 minutes, 30 by default, or Off.</td></tr>
+      <tr><td>Max Volume</td><td>Limits how loud the Q2 goes: turn the wheel to set the limit, then press Centre.</td></tr>
+      <tr><td>Mono Audio</td><td>Mixes both channels into each ear. DSD and AirPlay stay stereo.</td></tr>
+      <tr><td>Swap L/R</td><td>Swaps the left and right channels. DSD and AirPlay are unchanged; for Spotify on the jack, pause and play after switching.</td></tr>
+      <tr><td>Headphones Required</td><td>Nothing starts playing until headphones, Bluetooth or a USB DAC is connected, or an AirPlay speaker is picked. Off by default.</td></tr>
+      <tr><td>Digital Filters</td><td>Shanling’s DAC filter.</td></tr>
+      <tr><td>Shanling’s own</td><td>Gain, ReplayGain, Default Volume, Channel Balance, Enlarged Album Art, DSD Output Mode and USB Audio Output, as in the Q2’s manual.</td></tr>
+    </tbody>
+  </table>
+  <p>Library &amp; Folders, also in Playback, is in <a href="#libset">Chapter 9</a>.</p>
+  </div>
+
+</section>
+
+<!-- ============ 6 STREAMING ============ -->
+<section class="chapter" style="page: ch6">
+  <div class="opener"><h1 id="c6">Streaming</h1><div class="num">6</div></div>
+  <p class="lead">Play Spotify, Internet Radio and AirPlay over Wi-Fi, and send your listens to Last.fm.</p>
+  <p>All of these are in <b>Streaming</b> on Home. Streams play on the headphone jack, Bluetooth or a USB DAC, whichever is in use when they start, and carry on with the screen off. Until you play local music again, the playback buttons control the stream from any page.</p>
+  <p><b>TIDAL</b> is Shanling’s own. In <b>Tidal Downloads</b>, <b>Download Playing Songs</b> saves the album or playlist that’s playing to the card, in the background, skipping songs already saved; press it again to stop. Saved songs play without Wi-Fi and share the <b>Tidal Cache</b> size in <a href="#stream-config">Streaming Configuration</a>; <b>Clear All Downloads…</b> at the end removes them.</p>
+
+  <div class="sec">
+  <h2 id="spinstall"><img class="hicon" src="../../assets/icons/stream_spotify.png" alt="">Setting up Spotify</h2>
+  <p>Browse and play Spotify on the Q2: Liked Songs, your playlists, saved albums and artists, Search and downloads. It needs Spotify Premium and an add-on on the card. The Q2 is also a Spotify Connect speaker your phone can control.</p>
+  <div class="note important"><p><span class="label">If playback won’t start on your account</span> (<b>Spotify refused this account</b>), see <a class="web" href="https://github.com/DiamondBond/q2-pod/issues/98">issue #98</a> (github.com/DiamondBond/q2-pod/issues/98).</p></div>
+  <p class="task">To install Spotify:</p>
+  <ol class="steps">
+    <li>On Wi-Fi, choose <b>System settings → App Store → Spotify</b> (<a href="#apps">Installing apps</a>).</li>
+    <li>Or by hand: download <code>q2-librespot-*.zip</code> from github.com/DiamondBond/q2-librespot/releases/latest and unzip it to the card’s root, so the card has a <code>.spotify</code> folder. (On a Mac, Cmd+Shift+. shows hidden folders.)</li>
+  </ol>
+  <p class="task">To pair it, once:</p>
+  <ol class="steps">
+    <li>Put your phone on the same Wi-Fi as the Q2, and open <b>Streaming → Spotify</b> on the Q2.</li>
+    <li>In the Spotify app’s device list, pick <b>Q2</b>. The page becomes the menu, and the login is saved on the card. From then on the Q2 needs no phone.</li>
+  </ol>
+  <p>To update, unzip a newer release over it; your login is kept. Browsing needs q2-librespot 1.3 or later, and Downloaded Playlists 1.10. To remove Spotify, delete the <code>.spotify</code> folder.</p>
+  </div>
+
+  <div class="sec">
+  <h2 id="spuse">Using Spotify</h2>
+  <ul>
+    <li><b>Play:</b> pick a song to play it in its playlist or album. Now Playing opens; Return goes back to the list.</li>
+    <li><b>More…</b> at the end of a list loads more. <b>Search</b> asks for the words first, then Tracks, Albums, Artists or Playlists.</li>
+    <li><b>Queue a song:</b> hold Play/Pause on it. <b>Now Playing</b>, <b>Queue</b> and <b>Playback Settings</b> (Shuffle and Repeat) appear while something plays.</li>
+    <li><b>Account</b> shows who is signed in, and signs out.</li>
+    <li><b>Loading…</b> shows while a song starts. If nothing arrives in 15 seconds, it says “Playback didn’t start”: go back and try again.</li>
+    <li><b>Controls:</b> Play/Pause, Next, Previous and the wheel work as for your own music. Centre works as on Now Playing.</li>
+    <li><b>Changing output</b> while it plays: pause and play again to move it.</li>
+  </ul>
+  <p>After each power-on, open Streaming → Spotify once so the Q2 shows up in Spotify again. To save battery, Spotify stops 30 seconds after it’s paused once you’ve left its menu, or after 2½ minutes if nothing played; open it again to bring it back. Picking a song in your library pauses Spotify; casting from the phone stops your own music.</p>
+  <p>Bluetooth and USB output need a current <code>.spotify/aplay.sh</code>; with an older one, Spotify plays on the headphone jack. An add-on too old to browse still plays from the phone, and asks you to update it.</p>
+  </div>
+
+  <div class="sec">
+  <h2 id="spdl">Spotify downloads</h2>
+  <p><b>Download Playlist</b> (or hold Play/Pause on a playlist) and <b>Download Liked Songs</b> save a collection, in order, to play without Wi-Fi. Find them in <b>Downloads</b>: <b>Downloaded Playlists</b>, <b>Downloaded Tracks</b>, <b>Download Progress</b> and <b>Storage Management</b>.</p>
+  <ul>
+    <li><b>Download Controls</b>, a downloaded playlist’s last row: <b>Update Download</b>, <b>Retry Failed</b>, <b>Pause</b>, <b>Resume</b> and <b>Cancel Download</b>. Collections download one at a time; after a restart, choose Resume. Cancel keeps finished songs.</li>
+    <li><b>Partly downloaded</b> collections can be browsed; offline, missing songs are skipped.</li>
+    <li><b>Downloads stay</b> until you remove them. <b>Spotify Cache</b> only limits songs streamed along the way.</li>
+    <li><b>Storage Management:</b> select playlists or tracks, then <b>Remove Selected…</b>, or <b>Clear All Downloads…</b>. Removing a playlist keeps songs other playlists share. Clear All keeps your login; signing out removes the login and the downloads.</li>
+  </ul>
+  </div>
+
+  <div class="sec">
+  <h2 id="radio"><img class="hicon" src="../../assets/icons/stream_radio.png" alt="">Internet Radio</h2>
+  <p>Play stations from the radio-browser.info directory, or your own.</p>
+  <ul>
+    <li><b>Search:</b> pull the list down, type part of a station’s name and press OK.</li>
+    <li><b>Favourites:</b> stations you’ve saved, and playlists in the card’s <code>Radio</code> folder.</li>
+    <li><b>Featured:</b> six well-known stations to start with.</li>
+    <li><b>Top Stations:</b> the directory’s 100 most-voted stations. <b>By Country</b> and <b>By Genre</b> list the 60 biggest, each with its 100 most-voted.</li>
+    <li><b>Now Playing:</b> the playing station, or the last one after a restart.</li>
+  </ul>
+  <table>
+    <thead><tr><th>To</th><th>Do this</th></tr></thead>
+    <tbody>
+      <tr><td>Play a station</td><td>Press Centre on it.</td></tr>
+      <tr><td>Save it to Favourites, or remove it</td><td>Hold Play/Pause on it or on its Now Playing, or tap the heart.</td></tr>
+      <tr><td>Stop or start it</td><td>Press Play/Pause, on any page.</td></tr>
+      <tr><td>Change station</td><td>Next or Previous: the next station in the list you played from.</td></tr>
+    </tbody>
+  </table>
+  <p>Now Playing shows the station, the song when the station sends it, the format and bitrate. A dropped stream reconnects; after five tries it shows <b>Can’t play this station</b>. If it shows <b>Can’t play:</b> with a reason, include that in a bug report. There’s no FM radio: the Q2 has no tuner.</p>
+  <div class="sub">
+  <h3>Adding your own stations</h3>
+  <p>Put <code>.m3u</code> or <code>.pls</code> files in the card’s <code>Radio</code> folder; they appear in Favourites. An <code>.m3u</code> lists a name line, then the address:</p>
+  <pre>#EXTM3U
+#EXTINF:-1,Radio Paradise
+http://stream.radioparadise.com/mp3-128</pre>
+  </div>
+  </div>
+
+  <div class="sec">
+  <h2 id="airplay">AirPlay</h2>
+  <p><b>Streaming → AirPlay</b> opens <b>Network</b>; turn the AirPlay receiver on there, then pick the Q2 from your iPhone’s AirPlay menu. It’s AirPlay 1: audio from one device, Apple Music included, but not AirPlay 2 multiroom.</p>
+  <p>To play the Q2’s music on AirPlay speakers, install <b>AirPlay</b> from the App Store, then choose <b>AirPlay</b> at the top of Now Playing’s <b>⋯</b>.</p>
+  </div>
+
+  <div class="sec">
+  <h2 id="stream-config"><img class="hicon" src="../../assets/icons/stream_config.png" alt="">Streaming Configuration</h2>
+  <p>In <b>Streaming → Configuration</b>:</p>
+  <table>
+    <thead><tr><th>Row</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td>Tidal Cache, Spotify Cache</td><td>How much of the card each service may use: 512 MB to 8 GB, 2 GB by default. Press to step. Tidal deletes its oldest songs after the next download; Spotify’s applies the next time Spotify starts.</td></tr>
+      <tr><td>Erase Spotify Data</td><td>Press twice to delete Spotify’s login, cache and logs (they name your account and songs). Spotify Cache goes back to 2 GB.</td></tr>
+      <tr><td>Stop Streaming Services</td><td>Stops Spotify, Internet Radio, Tidal (a download of its songs too) and card apps at once. Use it when your own music misbehaves after streaming. Open Spotify again to restart it.</td></tr>
+      <tr><td>The services</td><td>A switch per service: Off hides it from Streaming, On brings it back.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="sec">
+  <h2 id="scrobble">Scrobbling to Last.fm and ListenBrainz</h2>
+  <p>Every listen is logged on the card. To upload them, save a plain-text file named <code>.scrobble.ini</code> (with the dot, and no <code>.txt</code>) at the card’s root, holding your service’s section, below. For both services, use both sections. Leave out a service you don’t use: a placeholder counts as an account, and its failures stop every upload.</p>
+  <div class="sub">
+  <h3>Last.fm</h3>
+  <pre>[LASTFM]
+USER=q2listener
+PASSWORD=ExamplePassword123
+API_KEY=0123456789abcdef0123456789abcdef
+API_SECRET=fedcba9876543210fedcba9876543210</pre>
+  <p>Your Last.fm username and password, and your own API key and secret from last.fm/api/account/create (any application name).</p>
+  </div>
+  <div class="sub">
+  <h3>ListenBrainz</h3>
+  <pre>[LISTENBRAINZ]
+TOKEN=12345678-1234-1234-1234-123456789abc</pre>
+  <p>Copy your user token from listenbrainz.org/settings.</p>
+  </div>
+  <p class="task">To upload your listens:</p>
+  <ol class="steps">
+    <li>Put the card back in the Q2 and open <b>Library</b>. <b>Upload Scrobbles</b> appears once a ListenBrainz token or all four Last.fm fields are there; if not, check the file.</li>
+    <li>Connect to Wi-Fi, then choose <b>Upload Scrobbles</b>. Set the Q2’s date, time and time zone first: a wrong clock can stop uploads.</li>
+  </ol>
+  </div>
+
+  <div class="sec">
+  <h2 id="scrobble-options">Scrobbling options</h2>
+  <p>A song is logged once you’ve played half of it or four minutes, whichever comes first. <b>Connect to Wi-Fi first</b>, after Upload Scrobbles, means the Q2 isn’t online yet.</p>
+  <div class="sub">
+  <h3>Settings in the file</h3>
+  <p>Add any of these lines under a <code>[SCROBBLE]</code> section in the same file:</p>
+  <table>
+    <thead><tr><th>Line</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><code>AUTO=1</code></td><td>Uploads by itself while on Wi-Fi: a single listen within about three hours, and sooner the more you listen, down to hourly. It never turns Wi-Fi on.</td></tr>
+      <tr><td><code>ALBUM_ARTIST=1</code></td><td>Scrobbles the Album Artist instead of the Artist (“Artist feat. Guest”). Songs without one still use the Artist.</td></tr>
+      <tr><td><code>PERCENT=50</code></td><td>Scrobbles a song once you’ve heard that share of it, 1 to 100. Most Played still counts the usual way.</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="sub">
+  <h3>Keeping your password off the card</h3>
+  <p>With the card in a computer with Python 3.9 or newer, download <code>lastfm_key.py</code> from github.com/DiamondBond/q2-pod/raw/main/tools/lastfm_key.py and run:</p>
+  <pre>python3 lastfm_key.py /path/to/card/.scrobble.ini</pre>
+  <p>(On Windows, <code>py</code> instead of <code>python3</code>.) It signs in once and replaces <code>PASSWORD</code> with a <code>SESSION_KEY</code>. Leave the <code>PASSWORD</code> line out and it asks instead. The key can’t sign in or change your password, but it can scrobble and edit your profile: if the card is lost, revoke the application in last.fm’s <b>Settings → Applications</b>. A password the card held before may still be recoverable from it, so change it if that matters.</p>
+  </div>
+  <div class="note important"><p><span class="label">Keep the card to yourself:</span> <code>.scrobble.ini</code> holds your credentials in plain text.</p></div>
+  </div>
+
+</section>
+
+<!-- ============ 7 PODCASTS ETC ============ -->
+<section class="chapter" style="page: ch7">
+  <div class="opener"><h1 id="c7">Podcasts, Audiobooks and More</h1><div class="num">7</div></div>
+  <p class="lead">Add a folder to the card and the Q2 adds it to the Library: spoken word that resumes, photos, books, videos and games.</p>
+  <div class="icons">
+    <figure><img src="../../assets/icons/local_podcasts.png" alt="">Podcasts</figure>
+    <figure><img src="../../assets/icons/local_audiobooks.png" alt="">Audiobooks</figure>
+    <figure><img src="../../assets/icons/local_books.png" alt="">Books</figure>
+    <figure><img src="../../assets/icons/local_videos.png" alt="">Videos</figure>
+    <figure><img src="../../assets/icons/local_games.png" alt="">Games</figure>
+  </div>
+
+  <div class="sec">
+  <h2 id="pods">Podcasts and audiobooks</h2>
+  <p>Put one folder per show or book in <code>Podcasts</code> or <code>Audiobooks</code> at the card’s root.</p>
+  <ul>
+    <li><b>Each file resumes</b> where you stopped (the 512 most recent are remembered), except in its last 30 seconds, and never counts as a play.</li>
+    <li><b>Speed</b> is set per folder on Now Playing (<a href="#np">Now Playing</a>).</li>
+    <li><b>Spoken tracks</b> can be favourites and appear in Ratings, but stay out of your music lists, Cover Flow and shuffle.</li>
+    <li><b>Starting over:</b> past 30 seconds into a file, Previous (or Next, when it’s alone in the queue) shows “Press again to restart”; press again within 3 seconds.</li>
+    <li><b>DRM-protected</b> files aren’t supported.</li>
+  </ul>
+  <div class="sub">
+  <h3>M4B audiobooks</h3>
+  <p>Unprotected <code>.m4b</code> files play as they are: copy them over, with no renaming or converting. An <code>.m4b</code> resumes wherever it is on the card, and never counts toward Most Played or scrobbles. The <code>Audiobooks</code> folder is optional for them.</p>
+  </div>
+  <div class="sub">
+  <h3>Chapters</h3>
+  <p>On Now Playing, hold Play/Pause and choose <b>Chapters</b>, for any <code>.m4b</code> and for chaptered files in Podcasts or Audiobooks. The list opens on the current chapter; Centre jumps to the start of one, keeping a pause. Chapters without titles show as “Chapter N”; books without chapters say “No embedded chapters”. On one track of an <code>.m4b</code> with a CUE sheet, the list shows that track’s chapters.</p>
+  </div>
+  <div class="sub">
+  <h3>Books split by a CUE sheet</h3>
+  <p>A book split into chapters by a <code>.cue</code> sheet keeps one place for the whole book. Picking a chapter plays it from the start, and it becomes your place after 30 seconds. To carry on, open the book’s chapters, hold Play/Pause on any of them and choose <b>Resume</b>. Music albums with a CUE sheet don’t resume.</p>
+  </div>
+  </div>
+
+  <div class="sec">
+  <h2 id="pbv">Photos, books and videos</h2>
+  <p>Put them in <code>Photos</code>, <code>Books</code> and <code>Videos</code> at the card’s root (<a href="#card">formats</a>). Photos’ subfolders are albums; the others take one level of subfolders.</p>
+  <table class="three">
+    <thead><tr><th>Screen</th><th>Wheel</th><th>Centre</th><th>Other</th></tr></thead>
+    <tbody>
+      <tr><td>Photo</td><td>Previous or next photo</td><td>Shows or hides “3 of 40” and the name</td><td>Return goes back</td></tr>
+      <tr><td>Book</td><td>Turns the pages</td><td>Shows or hides your progress</td><td>Books reopen where you left off</td></tr>
+      <tr><td>Video</td><td>Volume</td><td>Starts or stops seeking, 10 s a tick</td><td>Play/Pause pauses, Next and Previous skip, Return exits</td></tr>
+    </tbody>
+  </table>
+  <p>Video sound plays on the headphone jack, Bluetooth or a USB DAC; music stops meanwhile. Videos near the screen’s 375 × 320 play smoothest. Other photo formats, such as WebP, are skipped.</p>
+  </div>
+
+  <div class="sec">
+  <h2 id="games">Games</h2>
+  <p><b>Library → Games</b> has Sudoku, Vortex, Solitaire and Snake. Music keeps playing. Games in progress and Vortex’s and Snake’s best scores are kept, even through power-off.</p>
+  <table class="three">
+    <thead><tr><th>Game</th><th>Wheel</th><th>Centre</th><th>Other keys</th></tr></thead>
+    <tbody>
+      <tr><td>Sudoku</td><td>Moves through the cells, or picks the digit</td><td>Opens the digit, then writes it</td><td>Previous and Next move a row; Play/Pause starts a new game; Return cancels or goes back</td></tr>
+      <tr><td>Vortex</td><td>Turns the paddle</td><td>Launches the ball</td><td>Play/Pause pauses; Return offers Continue or Quit</td></tr>
+      <tr><td>Solitaire</td><td>Moves between the piles</td><td>Draws, picks up, then drops cards; twice on a pile sends its top card home</td><td>Previous and Next change rows; Play/Pause starts a new game; Return puts cards back or goes back</td></tr>
+      <tr><td>Snake</td><td>Not used</td><td>Plays again after a crash</td><td>Previous and Next turn; Play/Pause pauses; Return offers Continue or Quit</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li><b>Sudoku</b> clues are on grey; a clashing digit turns red. <b>Solitaire</b> is Klondike, drawing one card; a column’s face-up cards move together.</li>
+    <li><b>Snake</b> grows longer and faster with each apple; walls and its own body end the game. <b>Vortex</b> pauses when the screen turns off.</li>
+    <li><b>App Store games</b> (<a href="#apps">Installing apps</a>) come after Snake and fill the screen. Play/Pause, Next and Previous still control the music; hold Return to close the game. A game closes after two minutes untouched, unless <b>Smart Awake</b> is on.</li>
+  </ul>
+  </div>
+
+
+
+
+</section>
+
+<!-- ============ 8 BLUETOOTH ============ -->
+<section class="chapter" style="page: ch8">
+  <div class="opener"><h1 id="c8">Bluetooth and AirPods</h1><div class="num">8</div></div>
+  <p class="lead">Listen wirelessly in high quality, and control playback from your AirPods.</p>
+
+  <div class="sec">
+  <h2 id="bt">Bluetooth headphones</h2>
+  <p>Hold Bluetooth in quick settings to open its settings and pair headphones. The codec (AAC, LDAC…) shows briefly in the status bar as they connect. Music, Spotify, Internet Radio and video sound all play over Bluetooth.</p>
+  <table>
+    <thead><tr><th>LDAC quality</th><th>Bitrate</th></tr></thead>
+    <tbody>
+      <tr><td>LDAC HQ</td><td>990 kbps (909 for 44.1 kHz music): the best sound, but the most likely to break up</td></tr>
+      <tr><td>LDAC Standard</td><td>660 kbps (606)</td></tr>
+      <tr><td>LDAC Connection (auto)</td><td>Adapts to the connection, down to 492 and 396 kbps at 48/96 kHz. Try it when LDAC HQ breaks up</td></tr>
+    </tbody>
+  </table>
+  <p><b>Quality</b> sets LDAC; Rockbox uses the last one chosen. These two settings appear while Bluetooth is on:</p>
+  <table>
+    <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td>Resume on Connect</td><td><b>Off</b> (default): connecting never starts or stops anything; Play on the headset works from 5 s after it connects. <b>On:</b> connecting restarts the last song, even if it was paused, as on Shanling’s firmware.</td></tr>
+      <tr><td>Control Device Volume</td><td><b>Off</b> (default): the Q2’s volume and the headphones’ or speaker’s own volume are separate. Safer for loud speakers and in-ear monitors. <b>On:</b> the Q2’s volume sets the device’s, and the device’s buttons move the Q2’s. Some speakers sound thin at low volume this way.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="sec">
+  <h2 id="airpods">AirPods</h2>
+  <p>AirPods controls work with no setting needed, from any page and with the screen off.</p>
+  <table>
+    <thead><tr><th>To</th><th>Do this</th></tr></thead>
+    <tbody>
+      <tr><td>Play or pause</td><td>Press the stem once.</td></tr>
+      <tr><td>Skip forward or back</td><td>Double- or triple-press the stem: songs, stations for Internet Radio, or seek steps for video.</td></tr>
+      <tr><td>Pause</td><td>Take a bud out. Put it back to resume.</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li><b>Ear detection</b> resumes only what it paused. Pressing a control, changing song or player, or disconnecting cancels that. With both buds out, it stays paused. Internet Radio resumes by restarting the station.</li>
+    <li><b>Volume:</b> with <b>Control Device Volume</b> on (<a href="#bt">Bluetooth headphones</a>), it stays as set on the Q2 when they connect; after that, the AirPods’ volume and the Q2’s move together, within <b>Max Volume</b>. Headphones that can’t take the volume get the Q2’s own instead.</li>
+  </ul>
+  </div>
+
+</section>
+
+<!-- ============ 9 SETTINGS ============ -->
+<section class="chapter" style="page: ch9">
+  <div class="opener"><h1 id="c9">Settings</h1><div class="num">9</div></div>
+  <p class="lead">Choose how Q2 Pod looks, how its controls feel, and how long the battery lasts.</p>
+  <p>Settings are in <b>Settings → System</b> (System settings) and <b>Settings → Playback</b>. Each table lists defaults first. Set the clock in <b>System settings → Date &amp; Time</b>: <b>Automatic Time Set</b> takes it from Wi-Fi, or choose <b>Set Time Manually</b> and <b>Time Zone Selection</b>.</p>
+
+  <div class="sec">
+  <h2 id="settings-controls">Controls</h2>
+  <p>In <b>System settings → Controls</b>:</p>
+  <table>
+    <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td>Wheel Sensitivity</td><td>10–200%, 50% by default (a seventh of a turn a tick). Higher needs less turning.</td></tr>
+      <tr><td>Hold Return</td><td>Recent (default): a hold opens Now Playing, another goes back. Home: a hold goes Home.</td></tr>
+      <tr><td>Single Press Scrub</td><td>Off by default. On: on Now Playing, one press starts seeking and two turn the screen off, as on other pages.</td></tr>
+      <tr><td>Key Tone</td><td>The Q2’s speaker clicks once a row as you move through a list, while no headphones, Bluetooth or USB DAC are connected.</td></tr>
+      <tr><td>Click With Headphones</td><td>Shown with Key Tone on: the speaker keeps clicking with headphones connected.</td></tr>
+      <tr><td>Wake</td><td>Single Press (default), or Double Press so a pocket bump doesn’t wake the screen. Play/Pause and the volume work without waking it.</td></tr>
+      <tr><td>Volume Guard</td><td>Off by default. On: with the screen off, the wheel ignores the first two thirds of a turn, so a brush doesn’t change the volume. Keep turning and it moves as usual until the wheel rests for a second and a half. It doesn’t limit the volume: for that, set <b>Max Volume</b> (<a href="#audio">Playback settings</a>).</td></tr>
+      <tr><td>Buttons Lock</td><td>With the screen off, locks <b>Everything</b>, <b>Buttons only</b> or <b>Volume only</b>. The lock tile in quick settings cycles the same choices.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="sec">
+  <h2 id="appearance">Appearance</h2>
+  <p>In <b>System settings → Display → Appearance</b>:</p>
+  <table>
+    <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td>Theme</td><td><b>Minimal</b> (default); <b>Modern</b>, Minimal with full-width bars in the accent colour; or <b>Classic</b>, the iPod look: a glossy title bar, smaller rows and a light screen. Minimal and Modern switch at once; choosing or leaving Classic restarts the Q2. Tidal’s pages, games and photos keep Minimal’s layout.</td></tr>
+      <tr><td>Light Mode</td><td>Off (dark), On (light), or Auto: light from 7:00 to 19:00. Choosing Classic or Modern turns it on, unless it’s Auto.</td></tr>
+      <tr><td>Accent</td><td>Graphite (default), Crimson, Tidal, Champagne, Cobalt, Tangerine, Plum, Green or Ivory. Classic starts on Classic Blue, Modern on Cobalt; neither has Ivory. Each theme keeps its own.</td></tr>
+      <tr><td>Status Bar</td><td>Theme (default) matches your theme; or Minimal, Modern or Classic’s bar under any theme.</td></tr>
+      <tr><td>Rounded Corners</td><td>Minimal and Modern. On: pill-shaped bars and rounded tiles. Off: full-width bars and square tiles.</td></tr>
+      <tr><td>Home</td><td>Split (default): the menu beside the cover. Full: the menu alone. Carousel: Shanling’s home carousel of eight cards; the wheel moves between them and Centre opens one.</td></tr>
+      <tr><td>Shortcut</td><td>Home’s shortcut row: Rockbox, Favorites, Shuffle, Rated Albums, Playlists, Artists, Albums, Games, Podcasts, Audiobooks, Groovebox (once installed) or None.</td></tr>
+      <tr><td>Battery</td><td>Icon (default), Percent, Icon + Percent (not in Classic) or Percent Inside.</td></tr>
+      <tr><td>Time in Title</td><td>On: the title bar shows the time. Off: it names the page instead, and Home reads Q2 Pod. In Classic it always names the page; On adds the time.</td></tr>
+      <tr><td>Show Wordmark</td><td>On (default): Home’s title reads Q2 Pod, where an iPod reads iPod. Off: it stays empty.</td></tr>
+      <tr><td>Centred Now Playing</td><td>Minimal and Modern. On: Shanling’s layout, the art large and centred.</td></tr>
+      <tr><td>Library on Home</td><td>Classic, Home: Split. On (default): Library slides in on Home, beside the pane. Off: it opens its own page.</td></tr>
+      <tr><td>Row Preview</td><td>Classic, Home: Split. On (default): the pane shows the highlighted row. Off: it shows what’s playing.</td></tr>
+      <tr><td>Row Art</td><td>Classic. On (default): album covers in taller rows. Off: one-line rows. Changing it restarts the Q2.</td></tr>
+      <tr><td>Hide Streaming, Hide Folder</td><td>On: takes that row off Home’s list. Home: Carousel keeps its card.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="sec">
+  <h2 id="display">Display</h2>
+  <p>On the <b>System settings → Display</b> page:</p>
+  <table>
+    <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td>Brightness, Screen Off Time</td><td>How bright the screen is, and how long it stays lit. Music keeps playing after it goes dark.</td></tr>
+      <tr><td>Smart Awake</td><td>Off by default. On: while a song plays, the screen stays lit on the lyrics, info and visualizer pages and on full-screen art, so you can read along. An App Store game also stays open and lit. Elsewhere, Screen Off Time applies.</td></tr>
+      <tr><td>Night Shift</td><td>Off, On or Auto (19:00 to 7:00): warmer colours, easier on the eyes at night. Turn the wheel or drag for 5000K to 2000K, 3400K by default. Videos stay untinted.</td></tr>
+      <tr><td>Lock Screen</td><td>See <a href="#lock">Lock Screen</a>, at the end of this chapter.</td></tr>
+      <tr><td>Appearance, Cover Flow</td><td>Menus: see <a href="#appearance">Appearance</a> and <a href="#cfset">Cover Flow settings</a>.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+
+
+  <div class="sec">
+  <h2 id="cfset">Cover Flow settings</h2>
+  <p>In <b>System settings → Display → Cover Flow</b>, or hold Play/Pause on Home’s <b>Cover Flow</b>:</p>
+  <table>
+    <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td>Sort</td><td>Album (default), Artist (then year), Year, Recently Added, Most Played or Random. Random reshuffles each time you pick it.</td></tr>
+      <tr><td>Playlist View</td><td>List (default), or Cover Flow: playlists as covers (<a href="#playlists">Playlists</a>).</td></tr>
+      <tr><td>Fast Navigation</td><td>Off by default. On: turning fast goes by years in the Year sort too, and the large letter stays until you lift your thumb. It keeps small copies of the covers on the card.</td></tr>
+      <tr><td>Position Bar</td><td>Off by default. On: a thin bar shows where you are.</td></tr>
+      <tr><td>Scan Song Durations</td><td>Off by default. On: each <b>Scan music now</b> or <b>Scan specified folders</b> measures new and changed songs’ lengths in the background, and Cover Flow’s song lists show them. Run Scan music now once after turning it on. A large library takes a while, and stays out of Standby meanwhile.</td></tr>
+      <tr><td>Refresh Cover Flow</td><td>Makes all the artwork again the next time Cover Flow opens, Library’s album covers and playlist pictures too: use it after changing covers or tags.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="sec">
+  <h2 id="power">Power and battery</h2>
+  <p>Three timers decide when the Q2 goes dark, sleeps or turns off. Each counts from your last press.</p>
+  <table>
+    <thead><tr><th>Timer</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td>Screen Off Time (Display)</td><td>How long the screen stays lit. Music keeps playing.</td></tr>
+      <tr><td>Auto-standby (Power → Standby)</td><td>After 5 minutes with nothing playing, the Q2 goes into Standby, a low-power sleep, until a key wakes it.</td></tr>
+      <tr><td>Auto-shutdown (Power → Standby)</td><td>After 1, 3, 5 or 10 minutes with nothing playing, the Q2 turns off. Turning this on turns Auto-standby off, and the other way round.</td></tr>
+    </tbody>
+  </table>
+  <p>Also in <b>System settings → Power</b>:</p>
+  <table>
+    <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td>Standby Limit</td><td>Off by default. 1, 8 or 24 h: a Q2 left in Standby that long powers off, so one forgotten in a bag doesn’t go flat.</td></tr>
+      <tr><td>Sleep Timer</td><td>Turns the Q2 off after a set time, playing or not. Turn it On, set the hours and minutes, then choose OK: it counts from OK, and without OK nothing happens. It works once; turning it Off cancels it.</td></tr>
+      <tr><td>Charge Limit</td><td>Off by default. On: stops charging at 80% and starts again at 75%, so a Q2 kept plugged in, as a USB DAC too, isn’t held full. It doesn’t change how long a charge lasts. It applies while the Q2 is on; charging while it’s off is Shanling’s.</td></tr>
+      <tr><td>USB DAC Charging</td><td>Off by default: a wall adapter charges the Q2, a phone or computer it’s a USB DAC for doesn’t. <b>On</b>: they do too. <b>Never</b>: nothing charges it in <b>Audio and DAC</b>, for a phone that rejects the DAC otherwise.</td></tr>
+      <tr><td>Smart Wi-Fi</td><td>Off by default. On: Wi-Fi turns itself off after 5 minutes unused, and comes back when you open Streaming or the Wi-Fi settings; anything that needs it waits a few seconds for it. It stays on while a stream, a card app, a download, AirPlay, DLNA, SyncLink or Wi-Fi File Transfer needs it, and while a USB cable is in. Quick Settings shows Wi-Fi off meanwhile; your Wi-Fi setting never changes.</td></tr>
+      <tr><td>Battery History</td><td>The battery since you last unplugged: a graph, then the time of each percent, such as <b>99% | 12:00</b> (<b>+1:15</b> without the clock set). It’s kept through Standby and power-off. <b>Export Log</b> saves <code>battery-log.txt</code> to the card.</td></tr>
+      <tr><td>Boot to</td><td>With Rockbox on the card: start Rockbox or Q2 Pod.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+
+  <div class="sec">
+  <h2 id="libset">Library &amp; Folders</h2>
+  <p>In <b>Playback → Library &amp; Folders</b>:</p>
+  <table>
+    <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td>Artists</td><td>Album Artist (default) or Artist: what the Artists list groups by.</td></tr>
+      <tr><td>Album View</td><td>List (default) or Grid: Albums as rows or as a grid of covers.</td></tr>
+      <tr><td>Artist Album Order</td><td>Year (default) or A–Z: the order of an artist’s albums.</td></tr>
+      <tr><td>Year Order</td><td>Newest First (default) or Oldest First, for every year view; undated albums go last.</td></tr>
+      <tr><td>Folder Root</td><td>Where Folder opens: Card (default) or one of the card’s top-level folders, such as <code>Music</code>, even with an OTG drive in; press to step through them. Return climbs to the card, then Home. A renamed or removed folder falls back to Card.</td></tr>
+      <tr><td>Folder Skip</td><td>On: at a folder’s end, play carries on into the next folder, and Next or Previous at either end crosses over. Library lists never jump folders.</td></tr>
+      <tr><td>Folder Album Cover</td><td>Uses a folder’s own image as the album cover.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+
+  <div class="sec">
+  <h2 id="lock">Lock Screen</h2>
+  <p><b>System settings → Display → Lock Screen</b> chooses what the lock screen shows. Turn it on with the switch, then pick a picture: Shanling’s own, six built-in wallpapers (Aurora, Sunrise, Graphite, Tide, Ember and Black), or up to 5 of your own PNG or JPG files (375 × 320 fits) in a <code>lockscreenimage</code> folder at the card’s root. <b>Clock: Large</b> shows the time in large type, with the date and battery; <b>Clock: Standard</b> is Shanling’s layout. <b>Show Time</b> shows the time on it.</p>
+  </div>
+</section>
+
+<!-- ============ 10 UPDATES APPS ROCKBOX ============ -->
+<section class="chapter" style="page: ch10">
+  <div class="opener"><h1 id="c10">Updates, Apps and Rockbox</h1><div class="num">10</div></div>
+  <p class="lead">Keep Q2 Pod up to date, add apps over Wi-Fi, run Rockbox alongside it, or go back to Shanling’s firmware.</p>
+
+  <div class="sec">
+  <h2 id="update">Updating Q2 Pod</h2>
+  <p>On Wi-Fi, choose <b>System settings → System Update → Network update</b>. It downloads and checks the newest release, then asks to install it. Press the row again to cancel. While Wi-Fi is on, Home tells you once when a release is out (<b>Update Notifications</b>), and the row reads <b>Update to</b> and its number.</p>
+  <p>Or repeat the <a href="#install">install steps</a> with the newest <code>update.tar</code>. Your settings, ratings and play counts are kept. A version that’s already installed is skipped.</p>
+  </div>
+
+  <div class="sec">
+  <h2 id="apps">Installing apps over Wi-Fi</h2>
+  <p><b>System settings → App Store</b> installs and updates Rockbox, its themes, Spotify and card apps. Games have their own tab. Each app shows <b>INSTALL</b>, <b>UPDATE</b> or <b>INSTALLED</b>.</p>
+  <div class="note important"><p><span class="label">Install only apps you trust:</span> a card app can read anything on the card, including your other logins.</p></div>
+  <table>
+    <thead><tr><th>To</th><th>Do this</th></tr></thead>
+    <tbody>
+      <tr><td>Install or update an app</td><td>Press Centre on it; again to cancel. You can leave the page: a message says when it’s ready. Updates keep each app’s settings and logins.</td></tr>
+      <tr><td>Check for updates</td><td>Press <b>Check for Updates</b>. The page also checks as it opens, at most every 10 minutes.</td></tr>
+      <tr><td>Remove an app</td><td>Press an installed app’s row twice. A card app’s login and settings go with it; music it saved stays.</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li><b>Rockbox</b> becomes what the Q2 starts, so the first press says so; press again to install. Its themes appear once it’s on, and go with it.</li>
+    <li><b>Removing Spotify</b> keeps its login; <b>Erase Spotify Data</b> (<a href="#stream-config">Configuration</a>) deletes it.</li>
+    <li><b>Card apps</b> appear in Streaming, and games in Library → Games. Plugging in USB storage stops them until after; close a game first. An app that syncs music can update your library once nothing is playing. If one won’t start, choose <b>Stop</b> and its name, then open it again.</li>
+    <li><b>Space:</b> the card needs room for the download, what it unpacks to, and 64 MB more.</li>
+  </ul>
+  </div>
+
+  <div class="sec">
+  <h2 id="rockbox">Using <img class="hicon mid" src="../../assets/icons/rockbox.svg" alt="">Rockbox alongside Q2 Pod</h2>
+  <p>Rockbox is a separate player that can live on the same card. Install it from the <a href="#apps">App Store</a>, or by hand:</p>
+  <ol class="steps">
+    <li>Download <code>rockbox.zip</code> from github.com/DiamondBond/q2-rockbox/releases.</li>
+    <li>Unzip it onto the card’s root. It adds a <code>.rockbox</code> folder.</li>
+    <li>Turn the Q2 on. Rockbox starts.</li>
+  </ol>
+  <p>For the ported themes, unzip the release from github.com/DiamondBond/q2-rockbox-themes/releases onto the card, then in Rockbox choose <b>Settings → Theme Settings → Browse Theme Files</b>.</p>
+  <table>
+    <thead><tr><th>To</th><th>Do this</th></tr></thead>
+    <tbody>
+      <tr><td>Start Q2 Pod once</td><td>Hold Play/Pause while turning the Q2 on.</td></tr>
+      <tr><td>Always start Q2 Pod</td><td>Set <b>System settings → Power → Boot to: Q2 Pod</b>. Choose <b>Rockbox</b> on Home to start it.</td></tr>
+      <tr><td>Copy music over USB</td><td>Start Q2 Pod with Play/Pause held, then plug in.</td></tr>
+      <tr><td>Use Bluetooth headphones</td><td>Connect them in Q2 Pod, then choose <b>Rockbox</b> on Home. Set the volume in Rockbox; it remembers it next time. Shutting Rockbox down returns to Q2 Pod, at its own volume again.</td></tr>
+      <tr><td>Fix a frozen or unreadable screen</td><td>Hold Play/Pause for 15 seconds.</td></tr>
+    </tbody>
+  </table>
+  <p>With no card in, the Q2 starts Q2 Pod. Rockbox needs an exFAT or FAT32 card.</p>
+  </div>
+
+  <div class="sec">
+  <h2 id="custom-logo">Custom boot logo</h2>
+  <p>Put <code>boot-logo.jpg</code> in <code>Q2Pod/boot</code> on the card: a baseline RGB JPEG, at most 512 KB, either 375 × 320 or 320 × 375 turned 90° clockwise. (Progressive, grayscale and CMYK JPEGs, and PNGs, don’t work.) Start Q2 Pod with the card in, or leave USB storage mode, and the logo shows from the next power-on; starting straight into Rockbox doesn’t pick it up. To go back, delete the file and start Q2 Pod once.</p>
+  </div>
+
+  <div class="sec">
+  <h2 id="restore">Restoring stock firmware</h2>
+  <ul>
+    <li><b>Back to Shanling’s firmware:</b> install it from en.shanling.com/download/150 the same way as Q2 Pod.</li>
+    <li><b>If the Q2 won’t start:</b> first try a forced restart (<a href="#trouble">Troubleshooting</a>). If that fails, copy the <code>recovery-update</code> folder from Shanling’s recovery package to the card, then hold Previous and press Centre to turn it on.</li>
+  </ul>
+  </div>
+
+</section>
+
+<!-- ============ 11 TIPS ============ -->
+<section class="chapter" style="page: ch11">
+  <div class="opener"><h1 id="c11">Tips and Troubleshooting</h1><div class="num">11</div></div>
+  <p class="lead">Things people often don’t know are there, what to try when something goes wrong, and where to get a hand.</p>
+
+  <div class="sec">
+  <h2 id="tips">Things you might not know</h2>
+  <ul>
+    <li><b>Hold Play/Pause</b> on almost anything for its options.</li>
+    <li><b>Hold Return</b> from anywhere to jump to Now Playing, and again to go back.</li>
+    <li><b>Search</b> is above the top of Library: pull the list down.</li>
+    <li><b>Cover Flow sorted your way:</b> Sort: Artist keeps an artist’s albums together.</li>
+    <li><b>Wheel too fast or slow?</b> Change Wheel Sensitivity in Controls.</li>
+    <li><b>Want to limit how loud the Q2 goes?</b> Choose <b>Playback → Max Volume</b>. Volume Guard doesn’t limit it.</li>
+    <li><b>Screen waking in your pocket?</b> Choose Wake: Double Press, or turn on Volume Guard.</li>
+    <li><b>Stock EQ presets</b> are in Advanced EQ → Presets → Stock presets.</li>
+    <li><b>Added a few albums?</b> Scan specified folders scans just those (<a href="#addmusic">Adding music</a>).</li>
+    <li><b>Wi-Fi left on</b> naps between transfers, so there’s no need to turn it off between uses.</li>
+    <li><b>Keeping the Q2 plugged in?</b> Charge Limit holds the battery at 80%.</li>
+  </ul>
+  </div>
+
+  <div class="sec">
+  <h2 id="trouble">Troubleshooting the Q2 and your library</h2>
+    <p><b>The Q2 won’t turn on, won’t charge, or is frozen.</b> Plug it into the charger. Hold Centre for 15 seconds, through the shutdown prompt, until it restarts. In Rockbox, hold Play/Pause instead. A Q2 that stops responding restarts itself within a minute; then <code>q2-crash.log</code> on the card says what happened.</p>
+  <p><b>The charging sign shows, but the battery level goes down.</b> Hold Centre while you plug the Q2 in. This resets its power controller.</p>
+  <p><b>A song is missing.</b> Check its format (<a href="#card">What goes on the microSD card</a>), then run Update Library. DRM-protected files don’t appear. Still missing? Check its tags (<a href="#tagging">Tagging your music</a>).</p>
+  <p><b>An album is split in two.</b> Give every track the same Album Artist, then run Update Library.</p>
+  <p><b>The screen turns off when you choose a row.</b> Two quick Centre presses turn the screen off. Press once and wait a moment.</p>
+  <p><b>An update won’t install.</b> <code>update.tar</code> must be at the card’s root, not in a folder. Leave the card in until the Q2 restarts. If it won’t start at all, see <a href="#restore">Restoring stock firmware</a>.</p>
+  </div>
+
+  <div class="sec">
+  <h2 id="trouble-sound">Troubleshooting Cover Flow, sound and streaming</h2>
+  <p><b>Artwork is missing (a grey disc).</b> Embed the cover in the songs, or add a <code>cover</code> or <code>folder</code> image beside them. A folder image is skipped when the folder holds more than one album. Then choose <b>Refresh Cover Flow</b>.</p>
+  <p><b>Cover Flow restarts the Q2 while preparing artwork.</b> Open it again: the album it was reading is skipped, and named in <code>q2-crash.log</code> under <b>cover flow skipped</b>. Shrink that album’s embedded covers to about 500 × 500 pixels, then Refresh Cover Flow.</p>
+  <p><b>Cover Flow prepares artwork every time.</b> The library probably lists songs that were moved or deleted: run Update Library. If the count stays, some covers are too big to read; shrink them as above.</p>
+  <p><b>No sound, or sound from the wrong place.</b> Reconnect the headphones, and check the volume. Playback uses the output active when it starts; for Spotify, pause and play after switching. If your music stays silent after streaming, choose <b>Stop Streaming Services</b> (<a href="#stream-config">Configuration</a>).</p>
+  <p><b>A computer doesn’t see the Q2 as a USB DAC.</b> Windows needs Shanling’s USB driver (V5.20, for the MTouch players) from en.shanling.com/download/69. Install it, then plug the Q2 in again.</p>
+  <p><b>Bluetooth drops out.</b> Set <b>Quality</b> to <b>LDAC Connection (auto)</b> (<a href="#bt">Bluetooth headphones</a>).</p>
+  <p><b>Spotify won’t pair or download.</b> The phone and the Q2 must be on the same Wi-Fi, and the app’s device list must show Q2. Check your add-on version (<a href="#spinstall">Setting up Spotify</a>).</p>
+  </div>
+
+  <div class="sec">
+  <h2 id="help">Getting help</h2>
+  <ul>
+    <li><b>Questions and ideas:</b> the <a href="https://discord.gg/MY3FTNuAdG">Q2 Pod Discord</a> (discord.gg/MY3FTNuAdG).</li>
+    <li><b>Bugs:</b> <a href="https://github.com/DiamondBond/q2-pod/issues">github.com/DiamondBond/q2-pod/issues</a>, with the checklist below.</li>
+    <li><b>Downloads and changelog:</b> <a href="https://github.com/DiamondBond/q2-pod/releases/latest">github.com/DiamondBond/q2-pod/releases</a>.</li>
+  </ul>
+  <p class="task">When you report a bug, include:</p>
+  <ol class="steps">
+    <li>The Q2 Pod version (<b>System settings → About → CFW. Version</b>), and q2-librespot’s for Spotify.</li>
+    <li>What you did, in order, from the last restart; what you expected, and what happened.</li>
+    <li>The output: headphone jack, Bluetooth (with the headphones’ name) or USB DAC.</li>
+    <li>Any error message, word for word.</li>
+    <li>If the Q2 restarted by itself: <code>q2-crash.log</code> from the card, and <code>.1</code> and <code>.2</code> if they’re there.</li>
+  </ol>
+  <p>Leave out passwords, tokens and keys: never post <code>.scrobble.ini</code> or <code>.spotify/cache</code>.</p>
+
+  <div class="legal">
+    <p>Q2 Pod is an independent project and is not affiliated with, endorsed by or sponsored by Shanling or Apple. Shanling and Q2 are trademarks of Shanling; iPod, iPhone, AirPods and AirPlay are trademarks of Apple Inc.; Spotify is a trademark of Spotify AB. The Shanling firmware included in release images remains Shanling’s. Q2 Pod’s code and documentation are released under the GNU General Public License, version 3.</p>
+  </div>
+  </div>
+
+</section>
+
+</body>
+</html>

@@ -1,0 +1,174 @@
+<!-- Theme: Classic (Q2 Core's only theme; IPOD/THEME stays 1 in config.ini, as under Q2 Pod; docs/ipod.md#display-settings): a light iPod look, with a dark half, on its own
+     geometry sets, declared below. Its numbers are this file's, but for what ROLE_MACROS (tools/theme.py) and Minimal supply. Its id, classic-light,
+     names its art, sets and face (classic_light_*, classic-light*). -->
+<theme format="1" id="classic-light" name="Classic" index="0">
+  <!-- Classic's geometry sets: a 26 px bar over a 294 px window, 32 px rows, nine of them filling it (4 px above and
+       below a 24 px line box). The Library is always 32 px text.
+       classic-light (Row Art on) has 52 px album rows with the stock art drawn 1:1; classic-light-text (Row Art off)
+       makes those lists 32 px and has no artwork. Songs are two lines at 52 px under both. classic-light states every field, so the built-in set's defaults never reach Classic. Text
+       y centres stock's 24, 20 and 16 px label boxes in a 32 px row (AWTK centres the text in its
+       box); 52 px art rows centre their two lines. list_end is eight rows: a ninth row's text would sit under the glass. -->
+  <geometry name="classic-light" bar="36" pitch="38" body="38" art="44" art_inset="6" art_pitch="56"
+            art_body="56" text_art="0" text_art_inset="0" lib_pitch="36" lib_body="36" lib_inset="0"
+            lib_art="0" title24_y="7" title_y="9" meta_y="11"
+            count_y="11" art_title24_y="6" art_meta_y="30" song_pitch="56" song_body="56" song_title24_y="6"
+            song_meta_y="30" set_row="37" set_top="2" set_rows="7"
+            set_icon="0" stream_row="56" bar_px="17" bar_title_w="149" bar_right="54" batt_w="23" batt_h="14" text_x="30" list_end="264" action_row="40" home_row="36" home_lib="1" np_ipod="1"
+            stock_row="38" stock_body="38" stock_title_y="0" stock_title_h="38" toolbar="0"
+            search_row="56" search_body="56" search_art="0" search_title_y="4" search_title24_y="4" search_title_h="28"
+            search_meta_y="29" search_meta_h="21"/>
+  <!-- Stock's own list pages (Lock Screen, Update Library, More, Queue, Go to, Special Folders) take the set's rows: stock_row and the two
+       after it; 78, 70, 11 and 20 give back stock's. toolbar 0 hides their toolbars but for Go to's and Special Folders', and the Sleep Timer's. -->
+  <geometry name="classic-light-text" extends="classic-light" art="0" art_inset="0" art_pitch="38" art_body="38" art_title24_y="7"
+            art_meta_y="11" stream_row="38"/>
+  <geometry set="classic-light"/>
+  <!-- every scheme: white text on the band in both halves; a row's second line #949294, which the light half
+       flips onto #6b6d6b; the light half on white paper, black ink; the status bar's gloss over
+       its 1 px line, and the light half's second line above that; the dark half's bar is flat over a hairline -->
+  <colorScheme muted="#949294" light.paper="#ffffff" light.ink="#121212"
+               light.bar.stops="#ffffff 0, #e7e7e7 26, #cecbce 53, #adaaad 79, #9c9e9c 100" light.bar.line="#5a595a" bar.line2="#848584"
+               dark.bar.stops="#1c1c1c 0, #1c1c1c 100" dark.bar.line="#333333"/>
+  <!-- Neo's twelve accents: the lit block's three tones (top, a fifth down, foot) and the words on it, for each half.
+       Their words on a page are neo.c's (NEO_ACCENT_WORDS), in this order; IPOD/CLASSIC_LIGHT_ACCENT holds the place, Classic Blue 9 -->
+  <colorScheme name="classic-blue" label="Classic Blue" base="cobalt" dark.sel.stops="#3f8ff6 0, #2271e0 20, #0a52bc 100" light.sel.stops="#3f8ff6 0, #2271e0 20, #0a52bc 100" dark.sel.text="#ffffff" light.sel.text="#ffffff"/>
+  <colorScheme name="deep-ocean" label="Ocean" base="cobalt" dark.sel.stops="#2246b9 0, #1d3c9e 20, #183283 100" light.sel.stops="#17388f 0, #14307a 20, #112865 100" dark.sel.text="#ffffff" light.sel.text="#ffffff"/>
+  <colorScheme name="skyline" label="Skyline" base="cobalt" dark.sel.stops="#e0f3ff 0, #9ad9ff 20, #54bfff 100" light.sel.stops="#83cefc 0, #8ed3fe 20, #62bff9 100" dark.sel.text="#111214" light.sel.text="#111214"/>
+  <colorScheme name="lagoon" label="Lagoon" base="tidal" dark.sel.stops="#00d7bb 0, #00b8a0 20, #009985 100" light.sel.stops="#00d7bb 0, #00b8a0 20, #009985 100" dark.sel.text="#111214" light.sel.text="#111214"/>
+  <colorScheme name="emerald" label="Emerald" base="green" dark.sel.stops="#0e8a42 0, #0c7638 20, #0a622e 100" light.sel.stops="#0d7d3b 0, #0b6b32 20, #09592a 100" dark.sel.text="#ffffff" light.sel.text="#ffffff"/>
+  <colorScheme name="lime" label="Lime" base="green" dark.sel.stops="#addd54 0, #9bd62f 20, #82b524 100" light.sel.stops="#addd54 0, #9bd62f 20, #82b524 100" dark.sel.text="#111214" light.sel.text="#111214"/>
+  <colorScheme name="sunrise" label="Sunrise" base="champagne" dark.sel.stops="#ffd861 0, #ffcb2e 20, #fabc00 100" light.sel.stops="#ffd861 0, #ffcb2e 20, #fabc00 100" dark.sel.text="#111214" light.sel.text="#111214"/>
+  <colorScheme name="sunset" label="Sunset" base="tangerine" dark.sel.stops="#ffa75e 0, #ff8b2b 20, #f77000 100" light.sel.stops="#ffa75e 0, #ff8b2b 20, #f77000 100" dark.sel.text="#111214" light.sel.text="#111214"/>
+  <colorScheme name="crimson-red" label="Crimson" base="cobalt" dark.sel.stops="#ef3058 0, #e3123e 20, #bc0f33 100" light.sel.stops="#ef3058 0, #e3123e 20, #bc0f33 100" dark.sel.text="#ffffff" light.sel.text="#ffffff"/>
+  <colorScheme name="flamingo" label="Flamingo" base="plum" dark.sel.stops="#e15093 0, #db2a7b 20, #b91f66 100" light.sel.stops="#e15093 0, #db2a7b 20, #b91f66 100" dark.sel.text="#ffffff" light.sel.text="#ffffff"/>
+  <colorScheme name="velvet" label="Velvet" base="plum" dark.sel.stops="#a773ee 0, #8b45e8 20, #6f1bde 100" light.sel.stops="#a773ee 0, #8b45e8 20, #6f1bde 100" dark.sel.text="#ffffff" light.sel.text="#ffffff"/>
+  <colorScheme name="graphite-gray" label="Graphite" base="cobalt" dark.sel.stops="#ffffff 0, #e4e7ec 20, #c3c8d0 100" light.sel.stops="#666a73 0, #484c54 20, #32353b 100" dark.sel.text="#111214" light.sel.text="#ffffff"/>
+  <colorSchemes accents="classic-blue deep-ocean skyline lagoon emerald lime sunrise sunset crimson-red flamingo velvet graphite-gray"/>
+  <!-- Classic's face: list rows (title 27 px, 28 on a two-line row, second line 17 px in stock's regular face), the bar title and clock (21 px, stated again as the set's bar_px: three quarters of a row's caps, an iPod's bar to its rows), the Now Playing title and Home rows (27 px); the bar's fill is the scheme's gloss; the white chevron on the selected row only, tools/art.py's 12 x 16 drawing, centred on the row at these x. The classic-light battery: a grey
+       outline and a gloss green level, a hue in both halves -->
+  <view name="list">
+    <element name="selection" painter="stops"/>
+    <element name="icons" mono="0" badge_muted="0" addon_mono="0" badge_ink="1"/>
+    <element name="row" font="semibold" title_px="19" meta_font="text" meta_px="17" text_end="343" tall_font="semibold" tall_px="19"/>
+    <!-- Albums' and the other 52 px rows: the cover, drawn square, then two lines of text; it clears the glass at the row under the bar by 1 px -->
+    <element name="art" x="24" text_x="80" text_end="344" placeholder="44"/>
+    <element name="chevron" selected="1" x="334"/>
+    <!-- The fast-scroll letter, the same in both halves -->
+    <element name="letter" raw="1" px="60"/>
+    <!-- A list that scrolls keeps a thin thumb at its right edge, over the rows, with no track; its ends stay clear
+         of the glass -->
+    <element name="scrollbar" w="4" right="5" top="86" bottom="236" min="36" light.thumb="#9fa1a4" dark.thumb="#6a6c70"/>
+  </view>
+  <!-- Cover Flow's shelf, Neo's: the camera farther and the side covers less edge on, each a little dimmer than the one
+       before it; the frame is the whole page, as the ground under them is drawn in it. The thumb's numbers are
+       Minimal's, every theme's. -->
+  <view name="coverflow">
+    <element name="shelf" eye="420" tilt="72" x1="132" xs="41" z1="64" zs="3" horizon="56" swing="2"
+             arch_at="8" arch_full="16" arch_span="500" arch_in="100" arch_out="62" arch_tau="56"
+             thumb="1" ticks_turn="36" ticks_album="7" fast_at="23" fast_full="90" top_speed="20" track="30"
+             snap="25" spin="130" far_left="250" detent="80" hold_ms="5000" stop_ms="60" stop_left="60" rate_up="120"
+             rate_down="50" back="50" dead="1" contact_ms="40" aim_snap="30" lead_from="25" lead_full="100" lead_ms="45"
+             row_shift="20" row_from="100" row_full="300" row_shrink="8" row_flat="200" row_out="33" row_edge="160"
+             row_width="40" row_key="72" jump_ms="700" jump_ticks="5" jump_at="32" jump_pace="140"
+             big_jump_at="75" big_jump_ms="240" enter_albums="8" slide_ms="160" fold_near="50"
+             top="18" third="1" bright1="200" bright2="174" reflect="34" reflect_top="92" view_h="284"/>
+    <!-- The album over the artist -->
+    <element name="caption" name_px="20" artist_px="18" text_y="198" artist_y="25"/>
+  </view>
+  <view name="bar">
+    <element name="title" font="semibold" font_size="17" caps="0"/>
+    <element name="fill" painter="gloss"/>
+    <!-- The battery's inside: its stops mixed over the rows, the bright one at y 8, the dark rows past the level, a red sliver
+         when low; its edges and the white that sits under it on the light half's gloss. Alphas of 255. The bolt
+         (charging) and the plug (full on power): colour and the bolt's white halo, tools/art.py draws them. -->
+    <element name="battery" painter="classic-light" light.line="#717070" dark.line="#717070" edge="#5b6c52"
+             stops="#90b27d 0, #c4ebac 8, #dcf9c5 17, #cbefb1 25, #ade586 33, #a6e27b 42, #92ce68 50, #67a83f 58, #4e972c 67, #4e972d 75, #56a035 83, #58a437 92, #539933 100"
+             empty="#56585d 0, #595a61 8, #5f6168 17, #63656c 25, #6b6d73 33, #76787e 42, #85878d 50, #898b92 58, #8d8f96 67, #94969c 75, #9ea0a5 83, #a0a3a6 92, #797b7c 100"
+             low="#d9402e" low_w="3" corner_a="191" foot_a="128" shade_a="64" soft_a="51" soft_top_a="28" emboss_a="179" emboss_nub_a="153" bolt="#3c4a34" bolt_halo_a="102"/>
+    <element name="icons" bt_dy="1" wifi_dy="-1"/>
+    <!-- The play state's fill and 1 px edge, top to bottom, with no halo (an iPod's has none); tools/art.py draws
+         the triangle and the bars. -->
+    <element name="state" stops="#0f4f93 0, #1a76b3 20, #2ea8e1 33, #39c7f8 47, #38c7f5 53, #32b1e9 60, #2699d7 67, #2085c3 73, #1c73b1 80, #1666a5 87, #135999 100"
+             edge="#114c8f 0, #135999 100" halo_light="0" halo_dark="0"/>
+  </view>
+  <!-- Now Playing, an iPod classic's: the art turned in perspective over its reflection (the classic-light sets' np_ipod,
+       coverflow.c slant_render), and the progress bar's track over its NP_BAR_IPOD (20) rows: faint 1 px top
+       and bottom lines round a near-white inside, the inner stops from 5 to 95 so no row past the first and before the
+       last takes an edge's colour; the dark half's Apple's capture darkened, its step at the middle
+       kept; a column at each end in the last stop's colour (np_bar.c ipod_bar). The played part is the accent's band;
+       under Classic Blue it is fill: the 14 rows of the bar in Apple's native 320x240 capture (iPod classic User
+       Guide, Now Playing), its two nearly equal rows at 27 made one to fit 13 stops. Its rows painter's 31 rows, fixed
+       colours (#rrggbbaa its own alpha), are the volume panel's away from Now Playing and a card app's progress -->
+  <view name="playing" layout="ipod">
+    <element name="art" square="1"/>
+    <element name="scrubber" fill="#7d96d7 0, #86aafe 8, #739df9 15, #6b9bf2 27, #6ca2f8 38, #65a3ff 46, #3c89eb 54, #3698f8 62, #32a2fe 69, #36affe 77, #40b3fc 85, #5bbbfe 92, #5b9ecf 100"
+             light.stops="#e2e2e2 0, #ffffff 5, #ffffff 14, #ffffff 23, #fafafa 32, #fafafa 41, #f6f6f6 50, #f6f6f6 59, #f6f6f6 68, #f4f4f4 77, #f4f4f4 86, #f4f4f4 95, #cecece 100"
+             dark.stops="#313131 0, #373737 5, #383838 14, #373737 23, #363636 32, #353535 41, #323232 50, #313131 59, #323232 68, #343434 77, #353535 86, #343434 95, #2b2b2b 100"
+             painter="rows"
+             light_track="#e7e7e7 #eeeeee #ffffff #fdfdfd #f7f7f7 #f7f7f7 #f3f3f3 #f0f0f0 #ebebeb #e4e4e4 #dedede #dfdfdf #e6e6e6 #ededed #ececec #d1d1d1 #d0d0d0 #fdfdfd #f0f0f0 #efefef #f5f5f5 #f8f8f8 #f4f4f4 #efefef #efefef #efefef #f6f6f6 #f7f7f7 #f7f7f7 #f7f7f7 #f9f9f9"
+             light_fill="#99afde #87abe9 #72a3e6 #74a6ed #74a6ed #78a2ee #77a6f4 #69aafa #4c9ef0 #3d9df3 #46b1ff #42b8ff #4fc7ff #4fc7ff #57caf6 #50b1d1 #95d5ee #c7f2ff #c7f2ff #ceefff #d2ecfd #d2ecfd #daedfe #deeefe #deeefe #e7f1fd #eef5ff #eef5ff #f8f9fe #fcfcfe #fcfcfe"
+             dark_track="#4e4d4e #585758 #555455 #515151 #4e4e4e #4b4a4b #474747 #444444 #424242 #434343 #444444 #454445 #454545 #464546 #474647 #484748 #383838 #42414256 #42414250 #42414249 #42414243 #4241423d #42414236 #42414230 #42414229 #42414223 #4241421d #42414216 #42414210 #4241420a #42414203"
+             dark_fill="#99afde #87abe9 #72a3e6 #74a6ed #74a6ed #78a2ee #77a6f4 #69aafa #4c9ef0 #3d9df3 #46b1ff #42b8ff #4fc7ff #4fc7ff #57caf6 #50b1d1 #95d5ee #46b1ff4f #46b1ff49 #46b1ff43 #46b1ff3d #46b1ff37 #46b1ff32 #46b1ff2c #46b1ff26 #46b1ff20 #46b1ff1a #46b1ff14 #46b1ff0f #46b1ff09 #46b1ff03"/>
+    <element name="title" font="semibold" font_px="19"/>
+    <element name="album" caps="0" opacity="255"/>
+    <element name="state" opacity="0"/>  <!-- no play/pause glyph on the art, as Minimal -->
+    <!-- The theme's face at a small size: the QR pages', the Time Zone caption, page notes, and Now Playing's info rows,
+         their names in the ink and their values in this grey, final in each half -->
+    <element name="info" font="semibold" font_size="17" light.value="#8e9196" dark.value="#8a8a8a"/>
+    <!-- Internet Radio's cover under the slanted art (tools/art.py station): a slate gradient, a light band, a white mast -->
+    <element name="station" stops="#94a2a5 0, #6b7584 100" mast="#ffffff 0, #f3f5f8 45, #c0c8ca 100" band_a="13" shadow_a="85"/>
+  </view>
+  <!-- Home's rows: the text 20 px in, the white chevron. Where no cover shows, Split's pane: one flat colour (no light
+       across it, no shadow down its left edge), slate on paper, and on black the dark bar's #1c1c1c, the note (note.svg, at note_x, note_y in the pane) and the queue's count in white,
+       centred on the pane's first count_w columns, its 24 px line box at count_y. The pane follows the highlighted row:
+       a row's icon (tools/art.py) at icon_x, icon_y, its caption where the count is; on Streaming's list the service's icon, svc_px square at svc_x, svc_y. Its colour is stated at 0 and 100,
+       as a stops list must end at 100. Its first stop also fills Classic's own full-screen pages (navigation.c paint_page) -->
+  <view name="home">
+    <element name="rows" top="6" text_x="34" font="semibold" font_px="20" full_row="375" label_end_split="10" label_end_full="33" caps="0"/>
+    <element name="chevron" visible="1" x="177"/>
+    <element name="pane" light.stops="#63717b 0, #63717b 100" dark.stops="#1c1c1c 0, #1c1c1c 100" light_a="0" shadow="#000000" shadow_w="0"
+             shadow_a="116 100 93 86 79 73 68 62 56 50 44 39 34 28 24 19 16 13 10 8 6 4 3 2 1"
+             icon_x="43" icon_y="67" note_x="40" note_y="57" count_y="185" count_w="169" count_px="20" svc_x="46" svc_y="62" svc_px="96"/>
+  </view>
+  <!-- page_list's rows (the Library's Shuffle, Most Played, Era, card apps...): 32 px, or Songs' two lines at 52 with a
+       detail, their boxes holding the fonts and centring them where Songs' do; the bar holds the title, so no title row -->
+  <view name="page">
+    <element name="rows" height="38" detail_height="56" text_x="30" title_y="4" title_h="28" detail_y="29" detail_h="21"/>
+    <element name="title" height="0"/>
+  </view>
+  <!-- a settings row is its title with the value right-aligned -->
+  <view name="settings"><element name="values" text="1"/></view>
+  <view name="volume"><element name="panel" painter="classic-light"/></view>
+  <!-- The confirm control's two forms, the hold menu over the page, the toast and small dialogs -->
+  <view name="dialog"><element name="confirm" painter="classic-light"/></view>
+  <!-- Its own pages: Quick Settings, the slider pages, the rating, T9 and Search, Set Time and Date, the message
+       screens, the lock info screen, Cover Flow's flip -->
+  <view name="pages"><element name="own" painter="classic-light" art_final="1"/></view>
+  <!-- Light Mode: On is the look as drawn, Off its dark half, Auto both by the clock -->
+  <option setting="light" preset="on" keep="auto"/>
+  <option setting="accent" key="CLASSIC_LIGHT_ACCENT" default="classic-blue" preset="classic-blue"/>
+  <option setting="home" preset="split"/>
+  <!-- Battery: the plain icon, chosen with Classic, the percent alone, or Percent Inside. default is what a stored
+       Icon + Percent reads as; the key itself stays as stored until the row is cycled. -->
+  <option setting="battery" values="icon percent" default="icon"/>
+  <!-- Row Art, Classic's own option: it decides album covers. On shows them in 52 px rows in Albums and the other
+       art lists (the classic-light set), Off makes those lists 32 px text (classic-light-text). The Library is text either way.
+       A change restarts the Q2. Choosing Classic presets On. -->
+  <!-- Classic's Home in Split, each its own switch, on as chosen, as Classic presets its own: Library on Home slides
+       the Library's rows in on Home (off, Library opens its page), Row Preview has the pane follow the highlighted row
+       (off, it shows Now Playing's art on every row) -->
+  <option key="HOMELIB" label="Library on Home" default="On" preset="On"><value label="Off"/><value label="On"/></option>
+  <option key="ROWPREVIEW" label="Row Preview" default="On" preset="On"><value label="Off"/><value label="On"/></option>
+  <!-- How things move. A window kind with no ms keeps its asset's hint, or none: pages open as Minimal's do. The selection jumps, with no glide and no bump. Cover Flow's step follows its goal: under easing="follow",
+       ms is the follow's time constant, not the run's length. -->
+  <view name="motion">
+    <element name="page" ms="120" easing="cubic_out"/>
+    <element name="swap" ms="120" easing="linear"/>
+    <element name="inplace" ms="120" easing="cubic_out"/>
+    <element name="step" ms="200" easing="sin_inout"/>
+    <element name="step_fast" ms="120" easing="sin_inout"/>
+    <element name="coverflow_step" ms="81" easing="follow"/>
+    <element name="coverflow_step_fast" ms="81" easing="follow"/>
+    <element name="recall" ms="0"/>
+    <element name="bump" px="0"/>
+  </view>
+</theme>

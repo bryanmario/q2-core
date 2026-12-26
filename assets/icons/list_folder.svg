@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 558 486" width="558" height="486">
+  <title>Blue folder icon</title>
+  <defs>
+    <linearGradient id="paper" gradientUnits="userSpaceOnUse" x1="0" y1="122" x2="0" y2="157">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D8DDE1"/>
+    </linearGradient>
+  </defs>
+  <path fill="#0576B1" d="M57 165V70C57 56 68 46 82 46H205C212 46 217 49 223 53L259 78C265 82 269 84 277 84H483C497 84 508 96 508 110V165Z"/>
+  <rect x="96" y="122" width="373" height="263" rx="7" fill="url(#paper)"/>
+  <path fill="#4CBCEB" d="M59 157H505C522 157 535 171 534 188L520 439C519 455 506 468 490 468H74C58 468 45 455 44 439L29 188C28 171 42 157 59 157Z"/>
+</svg>
