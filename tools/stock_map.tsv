@@ -591,6 +591,8 @@ hciplayer	0x4adf08	0x550	ad_ffmpeg_decode_audio	ad_ffmpeg.c static decode_audio:
 hciplayer	0x4af9b4	0x450	lavf_check_file	Probes a stream for libavformat, honouring a forced format, and logs LAVF_check results.
 hciplayer	0x4b0374	0x84	lavf_check_preferred_file	Runs lavf_check_file, then claims the stream as LAVF_PREFERRED when the found format is on the preferred list.
 hciplayer	0x4b36f0	0x124	ad_libmad_read_frame	ad_libmad.c static read_frame: tops up the MAD buffer from demux_read_data and decodes one frame, resyncing on errors
+hciplayer	0x4b3814	0x1b4	ad_libmad_decode_audio	ad_libmad.c decode_audio: a frame through mad_synth_frame, then each sample rounded, cut off at full scale and stored as 16 bits
+hciplayer	0x4b3b10	0x68	ad_libmad_init	ad_libmad.c init: callocs the context (synth, stream, frame) and initialises the three
 hciplayer	0x4cda04	0x7fc	cache_stream_fill_buffer	Refills the stream buffer from the cache process, or calls stream_fill_buffer when there is no cache; vendor wait for fill.
 hciplayer	0x4ef4f0	0x480	dsf_read_header	FFmpeg DSF demuxer header read: checks format version and id, channel type, bit order, sets up the DSD stream and block_align
 hciplayer	0x507e44	0x1c1c	iff_read_header	FFmpeg iff.c: reads an IFF/8SVX/DSDIFF header and its chunks into stream parameters and metadata.

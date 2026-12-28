@@ -471,12 +471,57 @@ mid = sorted(levels)[len(levels) // 2]
 assert mid > 0.01 and all(abs(20 * math.log10(max(x, 1e-6) / mid)) < 1.5 for x in levels[1:-1]), [round(x, 3) for x in levels]
 print('Crossfade on the stay-open route: the level stays within 1.5 dB through the hold and the mix.')
 # Bluetooth and USB, real chain, with a volume: way 1 writes zeros without one. What leaves the player is compared.
-def heard(way, transport=None):
+def setvol(p, left, right):  # as demo's mclSetBtVol packs them
+    p.e.send_cmd('{mcl-setvol\\%d}' % (left << 8 | right))
+def heard(way, transport=None, level=100):
     p = Player(way, transport)
-    for command in '{mcl-setvol\\%d}' % (100 << 8 | 100), '{mcl-softvolflag\\1}':  # left and right, as demo's mclSetBtVol packs them
-        p.e.send_cmd(command)
+    setvol(p, level, level)
+    p.e.send_cmd('{mcl-softvolflag\\1}')
     p.run(0.05)
     return p
+# The EQ's limiter (peq_player.c eq_limit): the tone, half of full scale, passes it 9 dB up. It comes out a sine
+# just under it, a cut off one's rms being well over 0.8 of its peak, and at a low software volume, which leaves it room, as it was.
+def eq_on(p, *bands):  # peq-active: PEQ on, the preamp picked, 0 dB
+    def preset(*bands):
+        rows = [*bands, *[(1, 0, 1000, 0, 1)] * (30 - len(bands))]
+        return struct.pack('<2id', len(bands), 0, 0) + b''.join(struct.pack('<2i3d', *b) for b in rows) + struct.pack('<d2i', 0, 2, 0)
+    (p.e.tmp/'mnt_data_peq-active').write_bytes(b'Q2PEQ03\0' + struct.pack('<2i', 2, 0) + preset(*bands) + preset(*[(1, 0, 1000, 0, 1)] * 3))
+    p.e.send_cmd('{mcl-seteq\\0|0|0|0|0|0|0|0|0|0|1}')
+def boosted(way, level, eq=True):
+    p = heard(way, None, level)
+    if eq: eq_on(p, (1, 0, TONE, 9, 0.7))
+    p.run(0.05)
+    p.song('h48.flac')
+    p.run(1.2)
+    s = p.e.pcm.samples()
+    return tone(s[len(s) // 2:], p.e.pcm.rate)
+flat = boosted(0, 100, False)[2]
+for way in (0, 1, 2):
+    f, rms, peak = boosted(way, 100)
+    assert abs(f - TONE) < 2 and 0.98 < peak <= 1 and abs(rms / peak - 0.707) < 0.02, (way, f, rms, peak)
+    if not way: continue  # the jacks' volume is the DAC's
+    f, rms, peak = boosted(way, 45)
+    assert abs(peak - flat * 10**0.45 * 0.09) < 0.003 and abs(rms / peak - 0.707) < 0.02, (way, f, rms, peak)
+print('EQ over full scale: eased down, still a sine, on the jacks, Bluetooth and USB; at a low software volume, as filtered.')
+# A software volume with nothing else on (tools/peq.py VOLUME_FLOAT): at 100 the file's own samples, below it each one times
+# the gain, to the nearest step. Stock's cut the gain to 1/256: silence at 1, and 2 the same as 3.
+def level(way, volume):
+    p = heard(way, None, volume)
+    p.song('h48.flac')
+    p.run(0.8)
+    pcm = p.e.pcm
+    return written(pcm.chunks), pcm
+for way in (1, 2):
+    full, pcm = level(way, 100)
+    assert pcm.rate == 48000 and pcm.bytes() == 4
+    file = subprocess.run(['ffmpeg', '-v', 'error', '-i', aud/'h48.flac', '-f', 's16le', '-'], capture_output=True, check=True).stdout
+    assert len(full) > 80000 and full == file[:len(full)], way
+    full = array.array('h', full)
+    for volume in (1, 2, 3, 10, 45, 99):
+        got = array.array('h', level(way, volume)[0])
+        gain = (2 * volume if volume < 50 else 18 * volume - 800) / 1000
+        assert max(abs(v - w * gain) for v, w in zip(got, full)) < 0.51, (way, volume, max(got))
+print('Software volume on Bluetooth and USB: at 100 the file bit for bit, at 1, 2, 3 and up every sample at its gain, to the nearest step.')
 ROUTES = (1, None), (1, 96000), (2, None)  # Bluetooth at AAC's and SBC's 48 kHz, at LDAC's 96 kHz; a USB DAC
 def out_rate(way, transport, name):
     return transport or (48000 if way == 1 else FILES.get(name, (44100,))[0])

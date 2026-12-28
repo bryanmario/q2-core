@@ -68,9 +68,10 @@ def suites(directory):
                                 ('playback', directory), ('m4b', directory), ('ldac', directory),
                                 ('id3', directory), ('headset_io', directory), ('bluealsa', directory),
                                 ('coverflow',), ('mp3',), ('mp3_gapless',),
-                                ('mp3_gapless_player', directory), ('player_seam', directory), ('bt_resample', directory),
-                                ('xfade_player', directory), ('hci_natural', directory),
+                                ('mp3_gapless_player', directory), ('mp3_synth', directory), ('player_seam', directory), ('bt_resample', directory),
+                                ('xfade_player', directory), ('surround_level', directory), ('hci_natural', directory),
                                 ('hci_ao', directory), ('hci_wait', directory),
+                                ('hci_fill', directory), ('convert', directory),
                                 ('remote',))]
     failed = [f'test/{test}.py' for test, suite in runs if suite.wait()]
     check(not failed, f'Failed: {", ".join(failed)}')

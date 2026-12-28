@@ -11,6 +11,8 @@ peq_dsp must be byte-for-byte equal.
   test/peq_ab.py host OLD_PEQ_C NEW_PEQ_C [CC_FLAG...]   two host (x86) builds, by default at -O0 and at -O2
   test/peq_ab.py mips OLD_BUILD NEW_BUILD                 two built players (BUILD/peq/hciplayer) under Unicorn,
                                                           and the instructions a settled block takes in each
+  test/peq_ab.py msa OLD_BUILD NEW_BUILD                  the same with NEW_BUILD's EQ on the SIMD unit (patch/peq_msa.c);
+                                                          one build twice sets it against its own plain C
 """
 import ctypes as C
 import math
@@ -106,7 +108,7 @@ class Host:
 
 
 class Mips:
-    def __init__(self, build):
+    def __init__(self, build, simd=False, spoil=False):
         sys.path.insert(0, str(ROOT/'tools'))  # tools/build.py, not test/build.py; test/mips.py is beside this file
         from build import symbols
         from mips import DONE, STUBS, HEAP, peq_lib, player, call
@@ -114,7 +116,7 @@ class Mips:
         from unicorn import UC_HOOK_CODE
         from unicorn import mips_const as M
         out = pathlib.Path(build)/'peq'
-        self.u, self.ps = player((out/'hciplayer').read_bytes()), symbols(out/'peq.elf')
+        self.u, self.ps = player((out/'hciplayer').read_bytes(), simd), symbols(out/'peq.elf')
         self.run, self.UC_HOOK_CODE = call, UC_HOOK_CODE
         u, imports = self.u, {}
         for name, slot in peq_lib((out/'peq_imports.S').read_text()).items():
@@ -129,13 +131,23 @@ class Mips:
             if n in ('memcpy', 'memmove'): u.mem_write(a(0), bytes(u.mem_read(a(1), a(2)))); result = a(0)
             elif n == 'memset': u.mem_write(a(0), bytes([a(1) & 255]) * a(2)); result = a(0)
             elif n in ('sin', 'cos', 'exp', 'log', 'sqrt', 'tan'): ret(getattr(math, n)(d(M.UC_MIPS_REG_F12)))
+            elif n in ('open', 'close', 'free'): result = 3
+            elif n == 'read': result = 16; u.mem_write(a(1), struct.pack('<4I', 16, 2, 0, 0))  # AT_HWCAP: MSA
+            elif n == 'calloc': result, self.heap = self.heap, self.heap + (a(0) * a(1) + 15 & ~15)
+            elif n == 'memcmp': result = int(u.mem_read(a(0), a(2)) != u.mem_read(a(1), a(2)))
             elif n == 'pow': ret(d(M.UC_MIPS_REG_F12) ** d(M.UC_MIPS_REG_F14))
             else: raise AssertionError(n)
             u.reg_write(M.UC_MIPS_REG_V0, result & 0xffffffff)
             u.reg_write(M.UC_MIPS_REG_PC, u.reg_read(M.UC_MIPS_REG_RA))
         u.hook_add(UC_HOOK_CODE, libc, begin=STUBS, end=STUBS + 0xfff)
         self.dsp, self.pre, self.buf, self.base = HEAP, HEAP + 0x10000, HEAP + 0x20000, PLAYER_BASE
-        self.done, self.PC = DONE, M.UC_MIPS_REG_PC
+        self.done, self.PC, self.heap = DONE, M.UC_MIPS_REG_PC, HEAP + 0x100000
+        if simd:  # as at an EQ's first block: it asks the kernel, then takes the unit only if it gives the plain C's bits
+            if spoil:  # one that rounds elsewhere, near silence alone
+                at = bytes(u.mem_read(PLAYER_BASE, self.ps['__end'] - PLAYER_BASE)).index(struct.pack('<2d', 1e-18, 1e-18))
+                u.mem_write(PLAYER_BASE + at, struct.pack('<2d', 4e-18, 4e-18))
+            self.call('simd_start')
+            assert struct.unpack('<I', u.mem_read(self.ps['peq_simd'], 4))[0] == (0 if spoil else self.ps['peq_msa'])
 
     def call(self, fn, *args):
         result = self.run(self.u, self.ps[fn], *args)
@@ -212,7 +224,7 @@ if __name__ == '__main__':
                 blocks, calls = compare(Host(old, tmp, 'old', opt), Host(new, tmp, 'new', opt))
                 print(f'host {" ".join(opt)}: {blocks} blocks, {calls} calls, output and peq_dsp bit for bit the same')
     else:
-        a, b = Mips(old), Mips(new)
+        a, b = Mips(old), Mips(new, mode == 'msa')
         blocks, calls = compare(a, b)
         print(f'MIPS (Unicorn): {blocks} blocks, {calls} calls, output and peq_dsp bit for bit the same')
         for label, x, y, channels in bench(a, b):

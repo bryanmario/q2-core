@@ -57,6 +57,10 @@ void rowpics_quiet(int on) { rp.quiet += on ? 1 : -1; }
 static void forget(void) {
     for (int i = 0; i < PICS; ++i) rp.pic[i].row = (void *)0;
 }
+/* win shows its rows afresh (Home comes back, the next song): none of its pictures is trusted. */
+void rowpics_drop(void *win) {
+    if (rp.list && rp.win == win) forget();
+}
 static void let_go(void) {
     stop_timer(&rp.timer);
     for (int i = 0; i < PICS; ++i) free(rp.pic[i].px);
@@ -314,6 +318,11 @@ int rowpics_will(void *w, void *canvas) {
     return w && w == rp.list && !rp.making && !rp.unfit && lcd && !push_slid(w) && rp.win == window_manager_get_top_window(window_manager()) &&
            I(lcd, LCD_FORMAT) == LCD_BGRA8888 && I(lcd, LCD_W) == PIC_W && ((unsigned char *)canvas)[0xe] == 255 &&
            neo_glide_warm(w);
+}
+/* w's rows are laid down as pictures while it moves, each in its own place: a step of the block changes the rows it was
+ * and is on, and no more (glide.c). */
+int rowpics_apart(void *w) {
+    return w && w == rp.list && rp.ok && !rp.unfit && !rp.lift && !push_slid(w);
 }
 /* After the block, before stock comes to the rows: they are laid down and stock is kept from them; else, at rest, stock
  * paints them and their pictures are made after. 1: done. */

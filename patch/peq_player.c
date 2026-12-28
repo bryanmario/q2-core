@@ -41,11 +41,25 @@ static struct {
 static int last_id;       /* the instance that played the last block, filtered or passed through */
 static long long last_at; /* now_ns of the last block filtered near its track's end */
 /* The room runs with the EQ off too. The instance that played last leaves it to the next song, as the EQ's memory, so
- * its echo carries over a gapless change; anything else frees it. */
+ * its echo carries over a gapless change; anything else frees it. Only a join carries it: the file ended by itself
+ * (no next or stop flag up at its uninit, as crossfade's xf.ended reads them), and the output stays open and running
+ * into the next song (sur_joined: ao_init, which runs between the two, knows). After a silence (Gapless off, another
+ * bit depth, stock Shuffle or Repeat One's cold start, an output that ran dry) or a Next in a song's last two seconds,
+ * the old song's last sound came out of the room under the new one's first: a tick, then its echo. */
+#ifdef PEQ_HOST
+extern int peq_next_flag, peq_gapless;
+#define SUR_ENDED (!peq_next_flag)
+#define sur_joined peq_gapless
+#define SUR_SPENT ((void)0)
+#else
+#define SUR_ENDED (!*(volatile int *)0xb122acu && !*(volatile int *)0xb122b0u)
+static int sur_joined; /* the change of song under way keeps the output open and running */
+#define SUR_SPENT (sur_joined = 0) /* one song's: an instance made with no ao_init before it (the filter taken out and put back) finds none */
+#endif
 static surround_dsp sur_carry;
 static int sur_carry_id;
 static void sur_leave(player_state *s) {
-    if (s->sur.room && s->id == last_id && !s->fresh && s->ending) {
+    if (s->sur.room && s->id == last_id && !s->fresh && s->ending && SUR_ENDED) {
         free(sur_carry.room);
         sur_carry = s->sur, sur_carry_id = s->id;
     } else
@@ -54,15 +68,16 @@ static void sur_leave(player_state *s) {
 }
 static void sur_adopt(player_state *s) {
     if (sur_carry_id && sur_carry_id == last_id && s->dsp.channels == 2 && sur_carry.rate == s->dsp.rate &&
-        now_ns() - last_at < CARRY_STALE_NS)
+        now_ns() - last_at < CARRY_STALE_NS && sur_joined)
         s->sur = sur_carry;
     else
         free(sur_carry.room);
     sur_carry.room = 0, sur_carry_id = 0;
+    SUR_SPENT;
 }
 /* Its convolver needs the SIMD unit (surround.c is built for it): the kernel says whether it is there. Linux o32's
  * auxiliary vector, AT_HWCAP's HWCAP_MIPS_MSA. */
-static int have_msa(void) {
+int have_msa(void) {
     unsigned aux[64];
     int fd = open("/proc/self/auxv", 0);
     if (fd < 0) return 0;
@@ -72,6 +87,36 @@ static int have_msa(void) {
         if (aux[i] == 16) return !!(aux[i + 1] & 2);
     return 0;
 }
+#ifdef __mips__
+/* The EQ on that unit too, decided once a player, at the first block an EQ filters, so with the EQ off the unit is
+ * never touched: only if it gives near-silence (biquad()'s flush), then loud noise, the plain C's bits. */
+void simd_start(void) {
+    static int asked;
+    if (asked) return;
+    asked = 1;
+    if (!have_msa()) return;
+    enum { FRAMES = 67 };
+    struct {
+        peq_dsp dsp;
+        float audio[FRAMES * 2];
+    } *t = calloc(2, sizeof *t);
+    if (!t) return;
+    peq_preset p;
+    eq3_bands(&p, (const double[3]){ 4, -3, 5 });
+    for (int k = 0; k < 2; ++k) {
+        unsigned r = 1;
+        peq_reset(&t[k].dsp, 48000, 2, &p);
+        for (int i = 0; i < FRAMES * 2; ++i) {
+            r = r * 1664525 + 1013904223;
+            t[k].audio[i] = (float)(int)r * (i < FRAMES ? 1e-27f : 4e-10f);
+        }
+        peq_simd = k ? peq_msa : 0;
+        peq_process(&t[k].dsp, t[k].audio, FRAMES);
+    }
+    if (memcmp(&t[0], &t[1], sizeof *t)) peq_simd = 0;
+    free(t);
+}
+#endif
 static void leave(player_state *s) {
     sur_leave(s);
     if (s->id != last_id || s->fresh) return;
@@ -81,8 +126,10 @@ static void leave(player_state *s) {
     memcpy(carry.z, s->dsp.current.z, sizeof carry.z), carry.p = s->preset;
     carry.rate = s->dsp.rate, carry.channels = s->dsp.channels, carry.id = s->id;
 }
+static float eq_over; /* eq_limit's: the cut it still holds */
 static void adopt(player_state *s) {
     sur_adopt(s);
+    if (eq_over && now_ns() - last_at >= CARRY_STALE_NS) eq_over = 0; /* a skip or a stop: no song's cut starts another */
     int id = carry.id;
     s->fresh = 0, carry.id = 0; /* one track takes it */
     if (id && id == last_id && carry.rate == s->dsp.rate && carry.channels == s->dsp.channels &&
@@ -91,21 +138,29 @@ static void adopt(player_state *s) {
 }
 
 #define AF_CONTROL_REINIT 0x10000100
+extern int hci_id(int number);
 static int control(af_instance *af, int command, void *arg) {
     player_state *s = af->setup;
     if (command == AF_CONTROL_REINIT) {
         af_data *in = arg;
         if (!in || in->nch < 1 || in->nch > PEQ_CHANNELS) return -2;
-        leave(s);
+        /* The command thread (gettid != getpid) adds or takes out stock's volume filter mid-song and
+         * asks every filter again, while the main thread may be inside play: in the format already
+         * playing there is nothing to reset, and the room it uses isn't freed. */
+        int same =
+            hci_id(4222) != hci_id(4020) && in->rate == s->dsp.rate && in->nch == s->dsp.channels;
+        if (!same) leave(s);
         *af->data = *in;
         if (in->rate < 8000 || in->rate > 384000 || (in->format & ~63) || dsd()) {
             s->dsp.channels = 0; /* play leaves every block alone */
             return 1;
         }
-        peq_load_active(&s->preset);
-        peq_reset(&s->dsp, in->rate, in->nch, &s->preset);
-        s->fresh = 1, s->ending = 0, s->position = -1;
-        s->sur.rate = in->rate;
+        if (!same) {
+            peq_load_active(&s->preset);
+            peq_reset(&s->dsp, in->rate, in->nch, &s->preset);
+            s->fresh = 1, s->ending = 0, s->position = -1;
+            s->sur.rate = in->rate;
+        }
         af->data->format = 0x1d;
         af->data->bps = 4;
         if (in->format != 0x1d || in->bps != 4) {
@@ -192,6 +247,8 @@ static void tap(const float *a, unsigned frames, int nch, int rate) {
 #ifdef PEQ_HOST
 extern double peq_pts;
 extern int peq_length, peq_next_flag;
+extern float peq_volume;
+static float volume_after(const af_instance *af) { return peq_volume; }
 static double decoded(void) { return peq_pts; }
 #define LENGTH peq_length
 #define NEXT_FLAG peq_next_flag
@@ -206,12 +263,14 @@ static double decoded(void) {
 #define LENGTH (*(volatile int *)0xb122c4u)
 #define NEXT_FLAG (*(volatile int *)0xb122acu)
 #define STOP_FLAG (*(volatile int *)0xb122b0u)
+static float volume_after(const af_instance *af); /* a software volume's gain after it, else 1 */
 #endif
 static struct {
     float *ring;
     unsigned head, len;   /* frames held from head */
     unsigned total, left; /* the mix: its frames at the next track's rate, and those still to go */
     double pos, step;     /* its read position in the held frames, and held frames per frame out */
+    float peak;           /* the cut its limiter holds */
     int out, mixer;       /* the mix's output rate, and the instance that mixed last */
     int rate, nch, owner, length; /* the holder's format, instance and length when it began */
     int stops;      /* demo's stop count then: a stop since drops the tail (XF_STOPS) */
@@ -227,19 +286,23 @@ typedef struct {
     volatile int *f;
     unsigned wait;
 } watched;
-static int watch(watched *w, const char *path, int rate, unsigned frames) {
+static volatile int *shared(watched *w, const char *path, int rate, unsigned frames, int writes) {
     if (!w->f && w->wait < (unsigned)rate) {
         w->wait += frames;
     } else if (!w->f) {
         w->wait = 0;
-        int fd = open(path, 0); /* O_RDONLY */
+        int fd = open(path, writes ? 2 : 0); /* O_RDWR, O_RDONLY */
         if (fd >= 0) {
-            void *p = mmap64(0, sizeof *w->f, 1, 1, fd, 0); /* PROT_READ, MAP_SHARED */
+            void *p = mmap64(0, sizeof *w->f, writes ? 3 : 1, 1, fd, 0); /* PROT_READ, PROT_WRITE; MAP_SHARED */
             close(fd);
             if (p != (void *)-1) w->f = p;
         }
     }
-    return w->f && *w->f > 0 ? *w->f : 0;
+    return w->f;
+}
+static int watch(watched *w, const char *path, int rate, unsigned frames) {
+    volatile int *f = shared(w, path, rate, frames, 0);
+    return f && *f > 0 ? *f : 0;
 }
 
 /* demo's fade for the next change. */
@@ -259,8 +322,10 @@ static void ring_copy(float *a, unsigned at, unsigned n, unsigned cap, int nch, 
         memcpy(a, r, 4 * m * nch), memcpy(a + m * nch, xf.ring, 4 * (n - m) * nch);
 }
 
-/* Frames of a (interleaved, nch) put out in place: all of them, or fewer while the hold fills. */
-static unsigned crossfade(player_state *s, float *a, unsigned frames, int nch, int rate) {
+/* Frames of a (interleaved, nch) put out in place: all of them, or fewer while the hold fills. room:
+ * the gain that follows. Two loud songs at equal power can add up to 3 dB over full scale. */
+static unsigned crossfade(player_state *s, float *a, unsigned frames, int nch, int rate,
+                          float room) {
     int said = xfade_ms(rate, frames), ms = said & XF_MS, stopped = said >> XF_STOPS != xf.stops;
     if (!ms && !xf.len) return frames; /* no fade or held tail: skip clock and position queries */
     unsigned cap = XF_FLOATS / (unsigned)nch;
@@ -287,7 +352,7 @@ static unsigned crossfade(player_state *s, float *a, unsigned frames, int nch, i
             xf.step = step, xf.out = rate;
         } else if (!xf.total) {
             if (!stopped && now - xf.last <= (xf.ended ? XF_COLD_NS : XF_STALE_NS)) {
-                xf.step = (double)xf.rate / rate, xf.pos = 0, xf.out = rate;
+                xf.step = (double)xf.rate / rate, xf.pos = 0, xf.out = rate, xf.peak = 0;
                 xf.total = xf.left = (unsigned)(xf.len / xf.step);
             }
             if (!xf.total) xf.len = 0;
@@ -300,17 +365,25 @@ static unsigned crossfade(player_state *s, float *a, unsigned frames, int nch, i
              * in double (and cos d as 1 - 2 sin^2 d/2) or a long fade's rounding drifts to 1e-4. */
             float d = 1.5707963f / xf.total, p = (xf.total - xf.left + 0.5f) * d, h = sinf(d / 2);
             double in = sinf(p), out = cosf(p), sd = sinf(d), cd = 1 - 2.0 * h * h;
+            float release = 1 - 10.0f / rate;
             for (unsigned i = 0; i < n; ++i, xf.pos += xf.step) {
                 unsigned at = (unsigned)xf.pos, next = at + 1 < xf.len ? at + 1 : at;
                 float frac = (float)(xf.pos - at), fi = (float)in, fo = (float)out;
                 if ((at += xf.head) >= hcap) at -= hcap;
                 if ((next += xf.head) >= hcap) next -= hcap;
                 const float *h0 = xf.ring + at * hn, *h1 = xf.ring + next * hn;
+                float top = 0;
                 for (int c = 0; c < nch; ++c) {
                     /* stereo under mono is its mean, as Mono Audio's; mono is both sides */
                     int l = hn > nch ? 0 : c % hn, r = hn > nch ? 1 : l;
                     float x0 = (h0[l] + h0[r]) * 0.5f, x1 = (h1[l] + h1[r]) * 0.5f;
                     a[i * nch + c] = a[i * nch + c] * fi + (x0 + (x1 - x0) * frac) * fo;
+                    float v = __builtin_fabsf(a[i * nch + c]) * room;
+                    if (v > top) top = v;
+                }
+                if (nch <= 2 && (top > 1 || xf.peak)) { /* more are folded down after this */
+                    float gain = peak_gain(&xf.peak, top, release, xf.left - i);
+                    for (int c = 0; c < nch; ++c) a[i * nch + c] *= gain;
                 }
                 double t = in * cd + out * sd;
                 out = out * cd - in * sd, in = t;
@@ -515,8 +588,60 @@ static void cast_tap_block(cast_tap *t, player_state *s, const float *a, unsigne
     t->seq = seq;
 }
 
+/* An EQ's peaks over full scale, which the output's converter would cut off. Even a preset that only
+ * cuts makes them: it shifts the phases that kept a loud song's peaks down. A frame that fits stays
+ * as filtered. room: the gain of a software volume after this, which may bring them under. So may the
+ * fold down to stereo that follows more than two channels: those are left as they are. */
+static void eq_limit(float *a, unsigned frames, int nch, int rate, float room, int on) {
+    if (nch > 2) eq_over = 0;
+    if (nch > 2 || (!on && !eq_over)) return;
+    float *end = a + frames * nch, full = 1 / room;
+    if (!eq_over) { /* nearly every block fits: floats' bits order as whole numbers do, quicker to look at */
+        typedef int __attribute__((may_alias)) bits;
+        int limit = *(bits *)&full, past = 0;
+        for (const bits *b = (bits *)a; b < (bits *)end; ++b) past |= limit - (*b & 0x7fffffff);
+        if (past >= 0) return;
+    }
+    float release = 1 - 10.0f / rate;
+    for (; a < end; a += nch) {
+        float top = 0;
+        for (int c = 0; on && c < nch; ++c) {
+            float v = __builtin_fabsf(a[c]) * room;
+            if (v > top) top = v;
+        }
+        if (top <= 1 && !eq_over) continue;
+        float gain = peak_gain(&eq_over, top, release, 0);
+        for (int c = 0; c < nch; ++c) a[c] *= gain;
+    }
+}
+
+/* A song Real Surround Sound can't take (mono, more than two channels, a rate that doesn't halve to 44.1 or 48 kHz)
+ * played as it was, so louder than its neighbours. While the setting is on it comes down by what the room takes from a
+ * song: 5.3 dB, the middle of the test card's 145 songs put in the middle, as a mono file is, by loudness as heard
+ * (BS.1770's weighting; nine in ten are within 0.3 dB). A song starts at its level; the setting turned on or off while
+ * one plays gets there over 20 ms, as the room does. Off and there, no sample is touched. Scalar: a fade's last numbers
+ * are safe on that unit (surround.c clean). */
+#define SUR_LEVEL 0.543f
+static void sur_level(surround_dsp *d, float *a, unsigned frames, int nch, int on) {
+    float to = on ? 1 : 0, step = 50.0f / d->rate;
+    if (!d->started) d->cut = to;
+    if (!on && d->cut <= 0) return;
+    for (float *end = a + frames * nch; a < end; a += nch) {
+        if (d->cut != to) {
+            d->cut += on ? step : -step;
+            if (d->cut > 1) d->cut = 1;
+            if (d->cut < 0) d->cut = 0;
+        }
+        float gain = 1 - d->cut * (1 - SUR_LEVEL);
+        for (int c = 0; c < nch; ++c) a[c] *= gain;
+    }
+}
+
 static af_data *play(af_instance *af, af_data *data) {
     player_state *s = af->setup;
+    static watched chain = { 0, ~0u };
+    volatile int *blocks = data && data->len > 0 ? shared(&chain, CHAIN_FILE, 64, 1, 1) : 0;
+    if (blocks) *blocks = (int)((unsigned)*blocks + 1); /* demo: the filter is in (crossfade.c peq_chain) */
     if (data && data->len > 0 && data->format == 0x1d && data->bps == 4 &&
         data->nch == s->dsp.channels && data->rate == s->dsp.rate &&
         !(data->len % (4 * data->nch))) {
@@ -526,6 +651,9 @@ static af_data *play(af_instance *af, af_data *data) {
             /* a held tail overlaps this song: its last echoes belong at the end of the mix, not at the start */
             if (xf.len && s->sur.room) s->sur.started = 0;
         }
+#ifdef __mips__
+        if (!s->dsp.current.bypass) simd_start();
+#endif
         static watched feel = { 0, ~0u };
         int surround = watch(&feel, SURROUND_FILE, data->rate, frames);
         /* Only a track played to its end hands its memory on. A seek starts the room afresh. */
@@ -545,12 +673,14 @@ static af_data *play(af_instance *af, af_data *data) {
         if (cast) cast_jump(cast, s, frames, data->rate);
         if (mute != cs.muted && !(cs.muted = mute)) /* the EQ's filters start again from rest */
             peq_reset(&s->dsp, data->rate, data->nch, &s->preset);
+        /* before the block: an EQ switched off fades out inside one */
+        int eq = !mute && (!s->dsp.current.bypass || s->dsp.ramp || s->dsp.waiting);
         if (!mute) peq_process(&s->dsp, data->audio, frames);
         static watched mono = {
             0, ~0u
         }; /* Mono Audio (crossfade.c mono_sync), after the EQ's sides */
-        int mixed = data->nch == 2 && watch(&mono, MONO_FILE, data->rate, frames);
-        if (mixed)
+        int mixed = (data->nch == 2 || surround) && watch(&mono, MONO_FILE, data->rate, frames);
+        if (mixed && data->nch == 2)
             for (float *a = data->audio, *end = a + 2 * frames; a < end; a += 2)
                 a[0] = a[1] = (a[0] + a[1]) * 0.5f;
         static watched swap = { 0, ~0u };
@@ -570,10 +700,16 @@ static af_data *play(af_instance *af, af_data *data) {
             if (on && !s->sur.room && !s->sur.unavailable) s->sur.unavailable = !have_msa();
 #endif
             if (s->sur.room || (on && !s->sur.unavailable)) surround_run(&s->sur, data->audio, frames, on);
+        }
+        if (!mute) {
+            int plain = surround && !mixed && (data->nch != 2 || s->sur.unavailable);
+            if (plain || s->sur.cut > 0) sur_level(&s->sur, data->audio, frames, data->nch, plain);
             s->sur.started = 1;
         }
-        frames = crossfade(s, data->audio, frames, data->nch, data->rate);
+        float room = cast ? 1 : volume_after(af); /* a speaker's sound leaves here */
+        frames = crossfade(s, data->audio, frames, data->nch, data->rate, room);
         data->len = (int)(frames * 4 * data->nch);
+        eq_limit(data->audio, frames, data->nch, data->rate, room, eq);
         if (cast) cast_tap_block(cast, s, data->audio, frames, data->nch, data->rate);
         tap(data->audio, frames, data->nch, data->rate);
         if (mute) memset(data->audio, 0, (unsigned)data->len);
@@ -671,6 +807,13 @@ static void mixer_full(af_stream *s) {
     }
 }
 
+static float soft_gain; /* the volume filter's, on its louder side */
+static float volume_after(const af_instance *af) {
+    for (const af_instance *f = af->next; f; f = f->next)
+        if (f->info == AF_VOLUME) return soft_gain;
+    return 1;
+}
+
 int mixer_volume(af_stream *s, const float *level, float *gain) {
     if (level[0] == 100 && level[1] == 100) {
         mixer_full(s);
@@ -683,6 +826,7 @@ int mixer_volume(af_stream *s, const float *level, float *gain) {
         gain[i] = level[i] < 50 ? level[i] * low : 0.1 + (level[i] - 50) * 0.018;
     for (int i = 2; i < 8; i++)
         gain[i] = level[0] < 50 ? (level[0] + level[1]) * low * 0.5 : gain[0];
+    soft_gain = gain[0] > gain[1] ? gain[0] : gain[1];
     return 1;
 }
 
@@ -697,7 +841,7 @@ int mixer_volume(af_stream *s, const float *level, float *gain) {
  * ponytail: as carry, a skip in a track's last two seconds carries too. */
 typedef struct {
     void *swr, *in, *tmp;
-    int alloc[2], filter[3];
+    int alloc[2], length, linear, phase; /* the filter: its taps, and stock's 0 and 10 */
     double cutoff;
     char ctx[32]; /* ctx_out_rate, ctx_in_rate, filter size, phase shift, linear (+pad), ctx_cutoff
                    */
@@ -741,8 +885,14 @@ static void rs_uninit(af_instance *af) {
     }
     ((void (*)(af_instance *))0x4ad884u)(af);
 }
+/* Stock's 16 taps at 0.8 of the lower rate take 3 dB off 18 kHz and 9 off 20 on the way to 48 kHz.
+ * 20 at 0.9 take 0.3 and 2, for a tenth more work in here at most. An output above that (LDAC's 96
+ * kHz) keeps stock's: it loses half a dB at 18 kHz there, and 20 taps would be a fifth more work. */
 int rs_open(af_instance *af) {
     int r = ((int (*)(af_instance *))0x4ad610u)(af);
+    lavc_resample *s = af->setup;
+    if (s && *(volatile int *)0xafb5e0u <= 48000) /* AO_RATE: the output is open by now */
+        s->length = 20, s->cutoff = 0.9;
     af->play = rs_play, af->uninit = rs_uninit;
     return r;
 }
@@ -891,6 +1041,7 @@ int ao_init(int rate, int channels, int format, int flags) {
     int natural = ao_natural;
     ao_natural = 0;
     ao_stayed = 0;
+    sur_joined = 0;
     if (natural == OUTPUT_WAY + 1 && was_open && !DSD_FILE) {
         int preloaded = PREV_RATE != -1;
         int told = !preloaded &&
@@ -899,6 +1050,15 @@ int ao_init(int rate, int channels, int format, int flags) {
             ao_playing() && bt_margin(rate))
             PREV_CHANNELS = channels, PREV_RATE = rate,
             PREV_FORMAT = format; /* nothing to reopen for */
+        /* Real Surround Sound's echo goes on into this song (sur_adopt) only if the output does: stock's own compare,
+         * which keeps the PCM, and enough of the old song still to play that this song's first write lands behind
+         * sound and not behind a ring run dry, a silence. Bluetooth's by bt_margin, asked only with an echo waiting, so
+         * never with the room off. The jacks' and USB's below, from the one answer they ask for anyway: SUR_STAY_MS
+         * (derived, not measured: a first block's decoding is a few ms; a ring this near its end may not last it). */
+#define SUR_STAY_MS 50
+        if (OUTPUT_WAY == 1)
+            sur_joined = sur_carry_id && KEEP_GAPLESS && channels == PREV_CHANNELS && rate == PREV_RATE &&
+                         format == PREV_FORMAT && ao_playing() && bt_margin(rate);
         if (OUTPUT_WAY !=
             1) { /* Bluetooth's stock drains unmuted, and its plugin stops at its own underrun */
             int reopens = !KEEP_GAPLESS || channels != PREV_CHANNELS || rate != PREV_RATE ||
@@ -906,8 +1066,13 @@ int ao_init(int rate, int channels, int format, int flags) {
             /* Ran dry: stop_threshold and silence_size are the boundary (0x43950c, 0x439520, every
              * way), so the PCM still runs, on silence, with hw_ptr past appl_ptr, and the new
              * track's first frames would land behind it. */
-            if (!reopens && ao_avail(ALSA_PCM) >= AO_BUFFERSIZE / AO_BYTES)
-                reopens = 1, PREV_RATE = -1;
+            if (!reopens) {
+                unsigned avail = ao_avail(ALSA_PCM), ring = AO_BUFFERSIZE / AO_BYTES;
+                if (avail >= ring)
+                    reopens = 1, PREV_RATE = -1;
+                else
+                    sur_joined = ring - avail >= (unsigned)rate * SUR_STAY_MS / 1000;
+            }
             ao_stayed = !reopens;
             if (reopens) {
                 int was;
@@ -1068,7 +1233,11 @@ static struct {
  * paused on Bluetooth or USB when the way turns to 0 finds nothing to take for its own. (Not by the
  * PCM's handle: a reopen's snd_pcm_t can land on the old one's address.) A write is at most the
  * ring (get_space), and the cap is never less. */
+/* The fill loop (hci_fill_wait): cmd_gen as it last looked, and since the last write, whether that moved and whether
+ * it has waited. */
+static int fill_gen, fill_quick, fill_waited;
 long ao_write(void *pcm, const char *data, unsigned long frames) {
+    fill_quick = fill_waited = 0;
     /* Every write on the jacks and USB looks, not only a kept PCM's first: a stream that stalls
      * mid-song (Wi-Fi gone for 20 s) runs the PCM dry the same way, and the music that comes back
      * was written behind hw_ptr and lost until appl_ptr caught up, heard as jumps ahead. Forwarded,
@@ -1475,10 +1644,56 @@ int hci_pause_wait(unsigned us) {
     cmd_seen = g;
     return 0;
 }
-/* What the two loops read that a command sets: the play flag (first: hci_command wakes the stopped
- * loop on it), the next and stop flags; then the context's state. The context (MPCTX) is always the
- * static 0xafb278. */
-static const unsigned cmd_words[] = { PLAY_FLAG, 0xb122ac, 0xb122b0 };
+/* Playing, the fill loop (0x42f42c) wrote one period (AO_OUTBURST, 1378 frames at 44.1 kHz) as soon as the ring had
+ * room for it, sleeping twice for each (its first sleep is rounded down to the ms, the second is the 10 ms least): 63
+ * wakes a second, though the ring holds 500 ms. FILL_WAIT is that sleep's call: here both are one, 32 wakes, and each
+ * write is when it was. While demo says the screen is off and the track is in its middle (DARK_FILE), it waits for
+ * FILL_PERIODS periods at once: 8 wakes a second, the same frames in the same order, and the filters get blocks four
+ * times as long, which the room (surround.c) does less work for. The ring still holds 375 ms when it is filled.
+ * AO_OUTBURST itself stays, so ao_write's forward and stock's writes keep their period.
+ *
+ * The wait is on cmd_gen, so a pause, seek, skip, stop, ReplayGain or EQ command ends it (cmd_words). The loop looks at
+ * a skip and a stop after each wait, at the rest after a write: from a command until the next write (fill_quick) it
+ * waits for the one period and no longer (due), so each is acted on no later than before. What changes the sound in the
+ * filters (the volume, an EQ edit) is heard once the ring as it was has played, so never later: it holds the same or
+ * less. Only a write's first wait is the long one: a ring that doesn't drain (a Bluetooth link gone) is given up on
+ * after 12 (0x42f61c), and the rest stay as short as stock's.
+ *
+ * One period as well: with the screen on (the times, lyrics and visualizer follow the fill), in a track's last seconds
+ * (Gapless, Crossfade, a CUE track's end), while a fade is held or mixed or AirPlay reads, and where the ring is not
+ * the 500 ms one (from 96 kHz the DMA caps it). docs/internals.md#battery. */
+#define FILL_PERIODS 4u
+#define FILL_RING_MS 400u
+#define AO_BPS (*(volatile unsigned *)0xafb5ecu) /* bytes a second */
+int hci_fill_wait(unsigned us) {
+    static watched dark = { 0, ~0u };
+    static long long due; /* when the ring has room for one period */
+    unsigned bps = AO_BPS, ring = AO_BUFFERSIZE, period = AO_OUTBURST;
+    int g = __atomic_load_n(&cmd_gen, __ATOMIC_ACQUIRE), off = watch(&dark, DARK_FILE, 64, 1);
+    if (g == fill_gen) {
+        long long now = now_ns(), until = now + us * 1000LL;
+        if (!fill_waited) { /* the write's first; us is rounded down to the ms, or stock's least, 10 ms */
+            fill_waited = 1;
+            due = until + (us > 10000 ? 1000000 : 0);
+            if (off && !fill_quick && !xf.len && !cs.live && period && ring / 8 >= period &&
+                ring >= bps / 1000 * FILL_RING_MS && period < bps / 20) /* the long one */
+                until = due + (FILL_PERIODS - 1) * (period * 1000 / (bps / 1000)) * 1000LL;
+            else if (us > 10000)
+                until += 10000000; /* stock's second */
+        } else if (due > now && due < until)
+            until = due; /* a command ended that one */
+        long wait[2] = { 0, (long)(until - now) };
+        hci_futex(&cmd_gen, 128, g, wait); /* FUTEX_WAIT_PRIVATE while unchanged */
+        g = __atomic_load_n(&cmd_gen, __ATOMIC_ACQUIRE);
+    } /* else a command came since: the loop looks at once */
+    fill_quick |= g != fill_gen;
+    fill_gen = g;
+    return 0;
+}
+/* What the loops read that a command sets: the play flag (first: hci_command wakes the stopped
+ * loop on it), the next and stop flags, a seek, ReplayGain and the EQ's insert; then the context's state. The context
+ * (MPCTX) is always the static 0xafb278. */
+static const unsigned cmd_words[] = { PLAY_FLAG, 0xb122ac, 0xb122b0, 0xb12080, 0xb12280, 0xb12248 };
 #define CMD_WORDS (sizeof cmd_words / sizeof *cmd_words)
 static void cmd_state(int *v) {
     for (unsigned i = 0; i < CMD_WORDS; ++i) v[i] = *(volatile int *)cmd_words[i];
@@ -1518,7 +1733,6 @@ void hci_command(void *buf) {
  * preload thread's decode of a next file reaching one still stops the song. */
 #define PROBE_LOOP_RA                                                                              \
     0x486554u /* after the unsafe pass's jalr; the forced path comes back elsewhere */
-extern int hci_id(int number);
 __asm__(".globl hci_id\nhci_id:\nmove $v0, $a0\nsyscall\njr $ra\nnop\n");
 /* The stop flag's low half: the probe loop reads it through $18 (lw $2, 0x22b0($18)). */
 #define STOP_LOW ((unsigned)&STOP_FLAG & 0xffff)

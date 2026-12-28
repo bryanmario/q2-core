@@ -1,10 +1,11 @@
-/* Real Surround Sound and Non-Oversampling (Q2 Core 1.9.0), two Playback settings that are on from the start.
+/* Real Surround Sound and Non-Oversampling (Q2 Core 1.9.0), two Playback settings that start off (1.9.9; on
+ * until then): the room is the player's largest load. A saved choice stays.
  *
  * Real Surround Sound (surround.c, in hciplayer's filter): headphones sound like speakers in a room. Its page has the
  * switch, then one each for wired headphones and for Bluetooth's. It is for headphones alone: never Line Out, USB, a
  * car or a Bluetooth speaker, whose own room it would double. SURROUND_FILE tells the filter, as MONO_FILE does.
  *
- * Non-Oversampling: the DAC's fifth filter, which is none. Off is the one the Q2 comes with. The jacks' only: with
+ * Non-Oversampling: the DAC's fifth filter, which is none. Off is the one the Q2 comes with, 3. The jacks' only: with
  * Bluetooth the DAC is not used. */
 #include "navigation.h"
 
@@ -22,11 +23,15 @@ static struct {
     volatile int *flag;
     char mac[20]; /* the Bluetooth device speaker is about */
     int speaker;
+    char ask[20]; /* the one whose class is not known yet: when it was asked, and how long to leave it */
+    unsigned ask_at, ask_gap;
+    volatile int *dark;
 } fx1 __attribute__((section(".scratch")));
 
+/* The switch starts off, the two under it on, so turning it on covers both. */
 static int sr_on(int i) {
     if (!fx1.read) {
-        for (int k = 0; k < SR_N; ++k) fx1.on[k] = config_value("Q2POD", sr_keys[k], 2, 1);
+        for (int k = 0; k < SR_N; ++k) fx1.on[k] = config_value("Q2POD", sr_keys[k], 2, k != SR_ALL);
         fx1.read = 1;
     }
     return fx1.on[i];
@@ -57,11 +62,22 @@ static int bt_class(const char *mac) {
     return cls;
 }
 /* A car or a speaker by its class: audio's hands-free, loudspeaker, portable, car and hi-fi kinds. Unknown is
- * headphones, and is asked again. */
+ * headphones, and is asked again: some devices never give a class, so after half a second, then 1, 2, 4 and every
+ * ASK_MAX_MS while it stays connected (a new connection starts over). */
+#define ASK_MIN_MS 500
+#define ASK_MAX_MS 8000
 static int bt_speaker(const char *mac) {
     if (!strcmp(mac, fx1.mac)) return fx1.speaker;
+    unsigned now = time_now_ms();
+    int again = !strcmp(mac, fx1.ask);
+    if (again && now - fx1.ask_at < fx1.ask_gap) return 0;
     int cls = bt_class(mac), kind = cls >> 2 & 63;
-    if (cls < 0) return 0;
+    if (cls < 0) {
+        fx1.ask_gap = !again ? ASK_MIN_MS : fx1.ask_gap >= ASK_MAX_MS / 2 ? ASK_MAX_MS : fx1.ask_gap * 2;
+        fx1.ask_at = now;
+        tk_snprintf(fx1.ask, sizeof fx1.ask, "%s", mac);
+        return 0;
+    }
     tk_snprintf(fx1.mac, sizeof fx1.mac, "%s", mac);
     return fx1.speaker = (cls >> 8 & 31) == 4 && (kind == 2 || kind == 5 || kind == 7 || kind == 8 || kind == 10);
 }
@@ -73,15 +89,34 @@ void surround_poll(void) {
     fx1.at = now | 1;
     char mac[32] = "";
     int way = sr_on(SR_ALL) ? headset_headphones(mac) : 0;
+    if (way != 2) fx1.ask[0] = 0;
     int on = way == 1 ? sr_on(SR_WIRED) : way == 2 ? sr_on(SR_BT) && !bt_speaker(mac) : 0;
-    if (on) peq_chain();
+    if (on || g_equalizer_flag) peq_chain(); /* an EQ needs the filter too */
     if (!fx1.flag && (!on || !(fx1.flag = shared_int(SURROUND_FILE ".tmp", SURROUND_FILE)))) return;
     *fx1.flag = on;
 }
 
+/* hciplayer may let its buffer run lower before it fills it again (DARK_FILE, peq_player.c hci_fill_wait):
+ * ringnav_mainscheduling says when, each UI pass. Not with A-B Repeat set, which jumps by the player's clock. The file
+ * is made anew, at 0, on the first pass, before anything plays: hciplayer keeps the first one it finds, and one left
+ * by a demo that ended with the screen off (Rockbox runs, then demo again) would stay at 1. */
+void player_dark(int on) {
+    chain_start();
+    if (!fx1.dark && !(fx1.dark = shared_int(DARK_FILE ".tmp", DARK_FILE))) return;
+    *fx1.dark = on && !g_repeatinfo[0];
+}
+
 #define SR_ROW "_surround_row" /* Playback's */
 static const char *const sr_rows[SR_N] = { "_sr0", "_sr1", "_sr2" }, *const sr_caps[SR_N] = { "_sc0", "_sc1", "_sc2" };
-static void *named(const char *name) { return widget_lookup(window_manager(), name, 1); }
+#define named named_row
+int mono_on(void); /* crossfade.c */
+/* What keeps the room out though its switch is on, 0 nothing: Mono Audio leaves no sides to put in a room, and Line Out
+ * feeds speakers. Neither said so, and the switch seemed to do nothing (Q2 Core 2.0.1). */
+static const char *sr_blocked(void) {
+    return mono_on()                             ? "Unavailable While Mono Audio Is On"
+           : (signed char)g_output_way == 1 ? "Unavailable While Output Is Line Out"
+                                            : (const char *)0;
+}
 static void sr_show(void) {
     void *row = named(SR_ROW);
     if (row) list_value(row, sr_names[0], sr_on(SR_ALL) ? "On" : "Off");
@@ -103,6 +138,7 @@ static int sr_click(void *ctx, void *event) {
     fx1.at = 0; /* heard at once */
     surround_poll();
     sr_show();
+    if (fx1.on[i] && sr_blocked()) toast(sr_blocked());
     return 0;
 }
 /* Playback's row, which opens the page. */
@@ -122,12 +158,16 @@ void surround_page(void *view, void *rows[3]) {
 void surround_lines(void *view, void *rows[3]) {
     static const char *const lines[SR_N] = { "Makes headphones sound like speakers\nin a room.",
                                              "Headphones connected with a cable.", "Not used for cars or speakers." };
-    for (int i = 0; i < SR_N; ++i) widget_set_name(list_caption_after(view, row_item(rows[i]), lines[i]), sr_caps[i]);
+    const char *why = sr_blocked();
+    for (int i = 0; i < SR_N; ++i)
+        widget_set_name(list_caption_after(view, row_item(rows[i]), !i && why ? mono_on() ? "Turn off Mono Audio in Sound to use\nReal Surround Sound."
+                                                                                       : "Set Output to Headphones in Sound to\nuse Real Surround Sound."
+                                                                      : lines[i]), sr_caps[i]);
     sr_show();
 }
 
 int nos_on(void) {
-    if (!fx1.nos) fx1.nos = 1 + config_value("Q2POD", "NONOVERSAMPLING", 2, 1);
+    if (!fx1.nos) fx1.nos = 1 + config_value("Q2POD", "NONOVERSAMPLING", 2, 0);
     return fx1.nos - 1;
 }
 /* Before stock puts the saved filter back at boot (playback.c ringnav_bootmode): ours by the switch. */

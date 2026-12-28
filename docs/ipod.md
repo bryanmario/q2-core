@@ -461,6 +461,14 @@ folders reloads the folder page in place, so only opening and leaving that page 
 drops every key and touch while a page slides; none is queued
 ([internals.md](internals.md#page-transitions-ipod)).
 
+Now Playing fades (`patch/np_fade.c`, 240 ms, Q2 Core 1.9.8: holding Return on Home). Since 1.9.9 Up Next and Cover Flow
+opened from its menu fade in and, by Return or by holding it, back out the same way: `np_fade_keep` takes the screen as it
+is before the change and `np_fade_show` starts the fade once the other page is in front. A song picked in Up Next lands on
+Now Playing's first page, and its cover comes with the first frame (`fresh`). Home's right side fades between the playing
+song's blur and the other rows' ground (`patch/pane_fade.c`, 220 ms, fast then slow), the time and battery over it too: its
+columns are mixed straight into each frame at the end of it (`dither_end`), so the list beside it paints what it always
+did. A touch, a key (not for Home's), a page in front or the screen going off ends a fade at once.
+
 A theme can set these from its `motion` view, but no builtin theme does: Classic's pages open and
 close as Minimal's, with stock's slide or none, as above, and confirms, add to playlist, the hold
 menu and every other dialog show at once, with no fade. Classic's own motion is inside a page: a
@@ -737,8 +745,8 @@ builds four rows with `0x4c6c94`: a `list_item_create(view, 0, 0, 0, 0)` in `s_l
 `s_btn_listitem` with a click handler, and in it a 52-pixel icon at x 10, a
 `s_scrlabel_white24l` `hscroll_label` at (72, 0, 210, 70) and `list_into` at x 282. The rows
 show no value; each opens a sub-page (iPod's [settings rows](#settings) then lay them out 68
-pixels high). The build drops the fourth, Show Navigation Bar, then adds a "Smart Awake" switch and Night Shift, and, the same way with stock's `list_into` chevron, **Appearance**
-(`system_display`) and **Cover Flow** (Play settings' cover mode icon, `playset_covermode`), restacked as Brightness, Screen Off Time, Smart Awake, Night Shift, Lock Screen, Appearance, Cover Flow. System settings' **Controls** row (Play settings' folder jump icon, `playset_folderjump`) is the third sub-page. Each opens stock's
+pixels high). The build drops the fourth, Show Navigation Bar, then adds Night Shift, and, the same way with stock's `list_into` chevron, **Appearance**
+(`system_display`) and **Cover Flow** (Play settings' cover mode icon, `playset_covermode`), restacked as Brightness, Screen Off Time, Lock Screen, Night Shift, Appearance, Cover Flow. System settings' **Controls** row (Play settings' folder jump icon, `playset_folderjump`) is the third sub-page. Each opens stock's
 Display page again (`display_open`, `display_sub` naming the sub-page while its init runs), which
 drops the stock rows, takes the sub-page's title and builds only its own rows:
 
@@ -759,8 +767,13 @@ NPCENTRED`, off; `playset_covermode`): `ringnav_ui_load`, hooked on every window
   Return brings the column back, as do a swipe, another page and leaving the page; a window over the page leaves it
   full screen
   ([Word-timed lyrics](internals.md#word-timed-lyrics)); last, every theme's "Hide Streaming" and "Hide Folder" switches. Choosing a Theme loads its preset (`theme_preset`), before the restart where there is one: Minimal sets Light Mode Off, Graphite (`MINIMAL_ACCENT` 0), rounded corners, Split and Time in Title on; Classic sets Light Mode On, Classic Blue (`CLASSIC_LIGHT_ACCENT` 9), Split, and Time in Title, Library on Home, Row Preview and Row Art on; Modern sets Light Mode On, Cobalt (`ACCENT` 4), Square, Split and Time in Title off; Light Mode's Auto, Battery, Shortcut and Centred Now Playing are kept, and only changed values are saved.
-- Display's main page: a "Smart Awake" switch (`IPOD KEEPLIT`, off;
-  `keep_lit_poll`): with Now Playing lit in front on its lyrics, info or visualizer page, or its
+- Screen Off Time (Q2 Core 1.9.9): stock's page (`ringnav_lighttime`) gives way to a picker with its six times and
+  **Never** (`Q2POD SCREENNEVER`; `SYSSET LIGHTTIME` keeps the last time, so older firmware reads what it knows). With
+  Never, `screen_never_poll` starts the screen's countdown alone over once a second (`reset_poweroptions_timer(0, 0, 1)`)
+  while the screen is lit: Standby and Auto Power Off count on, the power key turns the screen off, and the lock screen
+  goes dark after the time kept.
+- Playback's last row: the "Always-On Visualizers" switch (`IPOD KEEPLIT`, off; Display's Smart Awake, then Keep Screen
+  On, until 1.9.9; `keep_lit_poll`): with Now Playing lit in front on its song menu, details or visualizer page, or its
   full-screen art (`bigcover_page`) in front, and a song playing, it calls
   `reset_poweroptions_timer(1, 1, 1)` once a second, so the screen stays on there (with Enlarged Album
   Art on, the art page too, once its countdown opens the full-screen art);

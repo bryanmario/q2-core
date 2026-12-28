@@ -17,7 +17,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]/'tools'))
 from build import fileoff, jal, symbols
 from mips import DONE, STUBS, HEAP, STACK, peq_lib, player, stubs, call as run
 from peq import RS_OPEN_SLOT, RS_OPEN, AO_INIT_SLOT, AO_INIT, AO_UNINIT_SLOT, DAC_RELEASE
-from unicorn import UC_HOOK_CODE, UC_HOOK_INTR
+from unicorn import UC_HOOK_BLOCK, UC_HOOK_CODE, UC_HOOK_INTR
 from unicorn.mips_const import *
 
 out = pathlib.Path(sys.argv[1])/'peq'
@@ -106,6 +106,8 @@ def libc(u, address, size, _):
     if v1 is not None: u.reg_write(UC_MIPS_REG_V1, v1 & 0xffffffff)
     u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
 u.hook_add(UC_HOOK_CODE, libc, begin=STUBS, end=STUBS + 0xfff)
+count = [0]  # instructions run: from the start, as blocks already translated don't take a new hook
+u.hook_add(UC_HOOK_BLOCK, lambda uc, at, size, _: count.__setitem__(0, count[0] + size // 4))
 
 def call(fn, *args): return run(u, fn, *args)
 
@@ -113,6 +115,7 @@ def instance(rate, output_rate, open_fn):
     """lavcresample uses S16 stereo; LDAC's following format filter converts that to S32."""
     af = alloc(64)
     w(af, INFO)
+    w(0xafb5e0, output_rate)  # ao_data: the output is open before the chain is built
     assert call(open_fn, af) == 1
     w(r(af + 0x14) + 8, output_rate)
     data = alloc(24)
@@ -131,7 +134,7 @@ def play(af, pcm, block=4096):
         got += bytes(u.mem_read(r(result), r(result + 4)))
     return got
 
-def tone(rate, frames): return b''.join(struct.pack('<hh', s, s) for s in (int(16000 * math.sin(2 * math.pi * 220 * i / rate)) for i in range(frames)))
+def tone(rate, frames, hz=220): return b''.join(struct.pack('<hh', s, s) for s in (int(16000 * math.sin(2 * math.pi * hz * i / rate)) for i in range(frames)))
 
 def change(first, second, rate, output_rate, rate2=None, ending=1, pause=0, open_fn=ps['rs_open']):
     """first through one instance, then second through the next one, as at a track change."""
@@ -153,9 +156,12 @@ for rate, output_rate in ((96000, 48000), (44100, 48000), (44100, 96000), (48000
     x, y = change(first, second, rate, output_rate)
     assert x + y == whole, (rate, output_rate, len(x + y), len(whole))
     # Stock's own open loses the first file's tail and resets the second file's phase.
+    stock = play(instance(rate, output_rate, RS_OPEN), pcm)
     x, y = change(first, second, rate, output_rate, open_fn=RS_OPEN)
-    lost = (len(whole) - len(x + y)) // 4
-    assert lost > 0 and y == fresh and x == whole[:len(x)], (rate, output_rate, lost)
+    lost = (len(stock) - len(x + y)) // 4
+    assert lost > 0 and x == stock[:len(x)], (rate, output_rate, lost)
+    assert y == play(instance(rate, output_rate, RS_OPEN), second), (rate, output_rate)
+    assert (whole == stock) == (output_rate > 48000), 'LDAC keeps the filter as stock has it'
     # A skip, a pause past CARRY_STALE_NS, or another input rate starts fresh.
     assert change(first, second, rate, output_rate, ending=0)[1] == fresh
     assert change(first, second, rate, output_rate, pause=4 * 10**9)[1] == fresh
@@ -164,6 +170,27 @@ for rate, output_rate in ((96000, 48000), (44100, 48000), (44100, 96000), (48000
     assert change(first, other, rate, output_rate, rate2=rate2)[1] == play(instance(rate2, output_rate, ps['rs_open']), other)
     print(f'Bluetooth resampler {rate}->{output_rate}: continuous samples across a change '
           f'(stock loses {lost} frames); skip, pause and input-rate change start fresh.')
+
+# The treble (rs_open's filter) to 48 kHz, and its work: instructions a frame out, which stock's 16 taps set the measure for.
+def loss(rate, hz, open_fn):
+    top = heap[0]
+    af, pcm = instance(rate, 48000, open_fn), tone(rate, rate // 10, hz)
+    count[0] = 0
+    got = play(af, pcm)
+    left = [s for s, _ in struct.iter_unpack('<hh', got)]
+    count[0] /= len(left)
+    heap[0] = top; freed.clear()  # nothing of this one is used again
+    left = left[480:-480]  # whole periods of every tone here
+    return -20 * math.log10(math.sqrt(2 * sum(s * s for s in left) / len(left)) / 16000)
+for rate in (44100, 96000):
+    for hz, ours, stocks in ((1000, 0.01, 0), (15000, 0.02, 0.15), (18000, 0.4, 2.5), (20000, 2.5, 8)):
+        x = loss(rate, hz, ps['rs_open']); work = count[0]
+        y = loss(rate, hz, RS_OPEN)
+        assert abs(x) < ours and y > stocks - 0.01, (rate, hz, x, y)
+        assert work < 1.12 * count[0], (rate, work, count[0])
+    # above the band nothing folds back under 20 kHz (28 kHz comes down there)
+    if rate > 48000: assert loss(rate, 28000, ps['rs_open']) > 75
+print('Bluetooth resampler: 18 kHz loses 0.3 dB and 20 kHz 2 on the way to 48 kHz, where stock loses 3 and 9, for under 12% more work.')
 
 # A USB DAC's init across a change (patch/peq_player.c ao_init, on ao_alsa's init slot). The stub is
 # stock's init as a DAC: it keeps the PCM open when the request equals the saved triple (the last
@@ -710,6 +737,27 @@ for way, want in ((0, HEARD), (2, [DRAIN, CLOSE, OPEN])):
 begin(BT); ask(48000); end(1); avail[0] = BUFFER
 assert ask(48000)[0] == []
 avail[0] = 0
+# Real Surround Sound's echo goes on into the next song (sur_joined) only behind sound still to play: 50 ms of the ring on
+# the jacks and USB, from the one status read above, and Bluetooth's own margin of 200, asked for only with an echo
+# waiting (sur_carry_id). Never after a reopen: Gapless off, another rate or depth, a press, a ring run dry.
+def joined(way, left, rate=None, fmt=S16LE, gapless=1, eof=1, echo=1):
+    rate = rate or (48000 if way == BT else 44100)
+    begin(way, 48000 if way == BT else 44100, gapless=gapless, answer=48000 if way == BT else None)
+    w(PRELOADED, 1); file_end_section(); end(eof)
+    w(ps['sur_carry_id'], echo); w(ps['sur_joined'], 1); avail[0] = BUFFER - left; queries.clear()
+    ask(rate, fmt)
+    got = r(ps['sur_joined']), list(queries)
+    w(ps['sur_carry_id'], 0); avail[0] = 0
+    return got
+for way in (0, 2):
+    for left, want in ((BUFFER, 1), (2205, 1), (2204, 0), (1, 0), (0, 0), (-BUFFER, 0)):
+        for echo in (0, 1): assert joined(way, left, echo=echo) == (want, ['status']), (way, left, echo)
+for left, want in ((BUFFER, 1), (9600, 1), (9599, 0), (0, 0)):
+    assert joined(BT, left) == (want, ['status', 'state']), left
+    assert joined(BT, left, echo=0) == (0, []), left  # the room off: nothing asked that wasn't before
+for way in (0, BT, 2):
+    for case in dict(gapless=0), dict(rate=96000), dict(fmt=10), dict(eof=4):
+        assert joined(way, BUFFER, **case)[0] == 0, (way, case)
 # A natural change with no preload, which demo left unmuted (crossfade.c start_mute, odd being a press's stamp), on the
 # jack at 44.1 and 192 kHz. Crossfade's route is this one: the fade is in the filter, which ao_init doesn't touch.
 def marked(age=1):

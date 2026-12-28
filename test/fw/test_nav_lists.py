@@ -351,6 +351,58 @@ def test_a_spin_shows_the_letter_until_it_lapses(fw, ui):
     assert ui.invalidated == [page.view.at]  # the letter goes with a repaint
 
 
+# The lit block's glide (patch/glide.c), Q2 Core 1.9.9.
+def block_paint(fw, page, i):
+    """The list's paint as far as the block goes: row i's own box, answered as the box it is painted at by now."""
+    box = (C.c_int * 4)(14, ROW_H * i - page.offset, 347, ROW_H)
+    menu = C.c_void_p(C.addressof(C.c_char.in_dll(fw.lib, 'g_menu')))
+    fw.fn('neo_glide_box', C.c_int, C.c_void_p, C.c_int, C.c_int, C.c_void_p)(menu, i, ROW_H * i + ROW_H // 2, box)
+    return tuple(box)
+
+
+def glide_step(ui):
+    (timer,) = ui.due('glide_tick')
+    ui.now += 16
+    ui.invalidated.clear()
+    return ui.fire(timer), bool(ui.invalidated)
+
+
+def test_a_glide_paints_each_new_place_and_the_last_one_and_none_twice(fw, ui):
+    page = Page(ui, titles(40))
+    paint(fw, page)
+    assert block_paint(fw, page, 0) == (14, 0, 347, ROW_H)
+    key(fw, ui, KEY_NEXT, ui.now + SLOW)
+    at, left_out, places = block_paint(fw, page, 1), 0, []
+    for _ in range(80):
+        again, painted = glide_step(ui)
+        now = block_paint(fw, page, 1)
+        assert painted or now == at  # only a picture that is there already is left out
+        left_out += not painted
+        at = now
+        places.append(now[1])
+        if again != 8:
+            break
+    assert painted and not ui.due('glide_tick') and at == (14, ROW_H, 347, ROW_H)
+    assert places == sorted(places) and left_out
+
+
+def test_a_tick_that_lights_a_stop_outside_the_list_ends_its_steps(fw, ui):
+    """An album's Play All, Search's bar: the block is not painted, and the list was painted at every step from then on."""
+    page = Page(ui, titles(40))
+    paint(fw, page)
+    block_paint(fw, page, 0)
+    key(fw, ui, KEY_NEXT, ui.now + SLOW)
+    fw.fn('neo_glide_lost', None, C.c_void_p)(page.view.at)
+    steps = 1
+    while glide_step(ui)[0] == 8:
+        steps += 1
+        assert steps < 80
+    assert not ui.due('glide_tick')
+    key(fw, ui, KEY_NEXT, ui.now + SLOW)  # back on a row: there at once, and what lost the light is painted with the list
+    assert block_paint(fw, page, 2) == (14, 2 * ROW_H, 347, ROW_H)
+    assert glide_step(ui) == (0, True) and set(ui.invalidated) == {page.view.at, page.win.at}
+
+
 @pytest.mark.parametrize('lit, lock, power', [(0, 0, 0), (1, 1, 0), (1, 0, 2)])
 def test_a_tick_on_a_dark_locked_or_powering_off_screen_moves_nothing(fw, ui, lit, lock, power):
     page = Page(ui, titles(40))

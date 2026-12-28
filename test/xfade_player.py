@@ -4,14 +4,16 @@ the filter, as test/peq.py's crossfade_check drives the host build.
 
 A track's last seconds are held back (half of each block put out once the hold window opens) and
 mixed, equal power, under the next instance's first frames, at that track's rate; no fade asked
-plays every block whole. Last, the EQ's cost: a settled 10-band block's instructions (peq_process).
+plays every block whole. Last, the EQ's cost: a settled 10-band block's instructions (peq_process), and the
+SIMD unit's block: the same bits for half of them (peq_ab.py).
 Usage: test/xfade_player.py BUILD_DIR"""
 import math, pathlib, struct, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]/'tools'))
+import peq_ab
 from build import fileoff, symbols
 from mips import STUBS, HEAP, peq_lib, player, call as run
 from peq import EQ_OPEN_SLOT, PLAYER_BASE
-from unicorn import UC_HOOK_CODE
+from unicorn import UC_HOOK_CODE, UC_HOOK_INTR
 from unicorn.mips_const import *
 
 out = pathlib.Path(sys.argv[1])/'peq'
@@ -81,6 +83,11 @@ def written_pts(u, address, size, _):
     ret_d(pts[0])
     u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
 u.hook_add(UC_HOOK_CODE, written_pts, begin=WRITTEN_PTS, end=WRITTEN_PTS)
+def main_thread(u, intno, _):
+    """gettid and getpid, the filter's only syscalls here, answer alike."""
+    assert u.reg_read(UC_MIPS_REG_V0) in (4222, 4020)
+    u.reg_write(UC_MIPS_REG_V0, 1)
+u.hook_add(UC_HOOK_INTR, main_thread)
 
 def call(fn, *args): return run(u, fn, *args)
 
@@ -93,26 +100,27 @@ def track(rate, nch=2):
     return af
 
 BUF, DATA, MAX = alloc(8 * 4096), alloc(24), 4096
+SCALE = 1 << 24  # keeps the frame-number ramps under the mix's limiter
 def block(af, frames, n, level, rate):
     """One stereo block: channel 0 a ramp from n (the track's frame count), channel 1 level. Returns
     the frames put out and them as (ch0, ch1) pairs."""
     pcm = []
-    for i in range(frames): pcm += [float(n + i), level]
+    for i in range(frames): pcm += [(n + i) / SCALE, level / SCALE]
     u.mem_write(BUF, struct.pack(f'<{2 * frames}f', *pcm))
     pts[0] = (n + frames) / rate
     w(DATA, BUF, frames * 8, rate, 2, 0x1d, 4)
     assert call(r(af + 12), af, DATA) == DATA and r(DATA) == BUF and r(DATA + 4) % 8 == 0
     k = r(DATA + 4) // 8
     got = struct.unpack(f'<{2 * k}f', u.mem_read(BUF, 8 * k))
-    return k, list(zip(got[::2], got[1::2]))
+    return k, [(l * SCALE, r * SCALE) for l, r in zip(got[::2], got[1::2])]
 def wide(af, frames, n, rate, nch):
     """One block of nch channels, each the ramp from n: the frames put out and the samples."""
-    u.mem_write(BUF, struct.pack(f'<{nch * frames}f', *[float(n + i) for i in range(frames) for _ in range(nch)]))
+    u.mem_write(BUF, struct.pack(f'<{nch * frames}f', *[(n + i) / SCALE for i in range(frames) for _ in range(nch)]))
     pts[0] = (n + frames) / rate
     w(DATA, BUF, frames * 4 * nch, rate, nch, 0x1d, 4)
     assert call(r(af + 12), af, DATA) == DATA and r(DATA) == BUF
     k = r(DATA + 4) // (4 * nch)
-    return k, struct.unpack(f'<{nch * k}f', u.mem_read(BUF, 4 * nch * k))
+    return k, [v * SCALE for v in struct.unpack(f'<{nch * k}f', u.mem_read(BUF, 4 * nch * k))]
 def uninit(af): call(r(af + 8), af)
 def skipped(af):
     """The instance freed by a press: the next flag up while it goes, as the idle loop clears it later."""
@@ -405,7 +413,14 @@ u.mem_write(BUF, pcm), call(ps['peq_process'], eq, BUF, 1024)
 u.hook_del(hook)
 assert bytes(u.mem_read(BUF, len(pcm))) != pcm  # the EQ ran: a bypassed block would pass the budget too
 assert steps[0] < 420_000, steps[0]  # 386,246 measured (clang 18), 594,967 a channel and a band at a time: losing stereo() fails
+# On the SIMD unit (patch/peq_msa.c) half that, and the plain C's bits, output and filter memory. One that gives other
+# bits is not used.
+plain, simd = peq_ab.Mips(sys.argv[1]), peq_ab.Mips(sys.argv[1], simd=True)
+peq_ab.Mips(sys.argv[1], simd=True, spoil=True)
+peq_ab.compare(plain, simd)
+for label, slow, fast, _ in peq_ab.bench(plain, simd):
+    assert 'mono' in label or fast < .56 * slow, (label, slow, fast)
 print('Player crossfade (MIPS build): the hold window, half-rate emission in order, the equal-power '
       'mix at the same and another rate and between mono and stereo, after a cold start, through a pause and a skip, '
       'a hold finished after the flag clears, the ring cap, a short track, DSD out, the stop, stale and mid-mix '
-      'drops and whole blocks with no fade, and the EQ\'s settled block within its instruction budget passed.')
+      'drops and whole blocks with no fade, the EQ\'s settled block within its instruction budget, and the same bits from the SIMD unit passed.')

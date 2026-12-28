@@ -93,6 +93,7 @@ class Fade:
         fw.mock('mclGetPlayStatus', lambda *_: self.status)
         fw.mock('navigator_window_is_exist', lambda *_: self.toast)
         self.gapless(1)
+        C.c_ubyte.from_address(O['MCL_ACTIVE']).value = 1  # hciplayer has a song: stock's EQ message goes out
         self.poll = fw.fn('playback_poll', None)
 
     def stat(self, version, path, info, *_):

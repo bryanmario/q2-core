@@ -26,7 +26,7 @@ The fonts in the firmware are modified versions: cut to fewer characters, with c
 
 ### Surround audio
 
-`surround-44100.wav` and `surround-48000.wav` are under the GNU General Public License, version 2. The license is in `assets/surround/surround-license.txt`. The credits, the origin, and how the files were made are in `assets/surround/surround-notice.txt`. Both texts are also in the firmware, in `/etc`. The original recording, `CCConv.flac`, is in `assets/surround`.
+`surround-44100.wav` and `surround-48000.wav` are under the GNU General Public License, version 2. The license is in `assets/surround/surround-license.txt`. The credits, the origin, and how the files were made are in `assets/surround/surround-notice.txt`. Both texts are also in the firmware, in `/etc`. The original recording, `CCConv.flac`, is in `assets/surround`, with its two unchanged conversions, `recorded-44100.wav` and `recorded-48000.wav`. Since 2026-12-27 the two `surround` files are made from those by `tools/surround_room.py` (shorter, with left and right made alike); the notice states the changes.
 
 ### Genre data
 
@@ -66,6 +66,7 @@ Q2-Core is built onto Shanling's Q2 firmware V1.39. These open-source parts of i
 | Part | License | Changed by |
 | --- | --- | --- |
 | MPlayer 1.3.0, as `hciplayer` | GPL-2.0-or-later | `tools/peq.py`, `tools/flac.py`, `patch/peq_player.c` and the player files beside it |
+| libmad 0.15.1b, Copyright (C) 2000-2004 Underbit Technologies, Inc. (the library itself is unchanged: its synthesis filter's window and arithmetic are in a faster one inside `hciplayer`) | GPL-2.0-or-later | `patch/mp3_msa.c`, `patch/mp3_window.inc` |
 | BlueZ 5.66, `bluetoothd` | GPL-2.0-or-later | `tools/build.py` (`patch_avrcp`), `patch/btitem.c`, `patch/btposition.c` |
 | Linux kernel modules `soc_aic.ko`, `soc_msc.ko`, `codec_cs43131.ko` | GPL-2.0 | `tools/aic_clocks.S`, `tools/msc_remove.S`, `tools/dac_filter.S` |
 | BlueALSA 4.0.0 | MIT | `tools/bt_drop.S`, `tools/bt_silence.S` |

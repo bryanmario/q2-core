@@ -148,11 +148,13 @@ static int dark_held(int *delta) {
     return 1;
 }
 
+/* Events in the queue. Read unlocked: off by one at worst, and its readers' headroom covers it. */
+static int queue_used(const unsigned short *q) {
+    return q[2] ? q[3] : (q[1] - q[0] + q[3]) % q[3];
+}
 static void wheel_post(char *info, int key) {
-    /* Read unlocked: off by one at worst, and the headroom covers it. */
     unsigned short *q = *(unsigned short **)(*(char **)(info + WHEEL_INFO_LOOP) + LOOP_QUEUE);
-    int used = q[2] ? q[3] : (q[1] - q[0] + q[3]) % q[3];
-    if (q[3] - used < WHEEL_QUEUE_FREE + 2) return;
+    if (q[3] - queue_used(q) < WHEEL_QUEUE_FREE + 2) return;
     for (int type = 0x110; type <= 0x114; type += 4) { /* key down, then up */
         *(int *)(info + WHEEL_INFO_KEY) = key;
         *(int *)(info + WHEEL_INFO_EVENT) = type;
@@ -302,9 +304,22 @@ __attribute__((weak)) int loop_futex(volatile int *word, int op, int value, cons
     return 0; /* the tests': it returns at once, so they see sleep_ms take the idle */
 }
 #endif
-void loop_wake(void) {
+volatile int loop_key __attribute__((section(".scratch")));
+volatile unsigned loop_woke_at __attribute__((section(".scratch")));
+static void loop_end(void) { /* this idle alone: loop_woke_at keeps the ones after it short */
     loop_woken = 1;
     loop_futex(&loop_woken, 129, 1, 0);
+}
+void loop_wake(void) {
+    loop_woke_at = (unsigned)time_now_ms();
+    loop_end();
+}
+/* With the screen off a touch ends no idle, but a pocket's finger or cloth sends a move a frame,
+ * and the queue holds 20: over a second's idle they would push out the press that says the touch
+ * began in the dark, or a release. Half full, the pass comes at once. */
+static int queue_filling(void *loop) {
+    const unsigned short *q = *(const unsigned short **)((char *)loop + LOOP_QUEUE);
+    return q && q[3] && queue_used(q) * 2 >= q[3];
 }
 void loop_wait(unsigned ms) {
     if (!loop_woken) {
@@ -334,9 +349,12 @@ int ringnav_queue_event(void *loop, const unsigned *r) {
         }
     }
     int ret = r[0] ? post(loop, r) : 0;
+    if (r[0] == EVT_KEY_DOWN || r[0] == EVT_KEY_UP) loop_key = r[0] == EVT_KEY_DOWN;
     if (r[0] == EVT_KEY_DOWN || r[0] == EVT_KEY_UP ||
         (g_backlight_status && r[0] >= EVT_POINTER_FIRST && r[0] <= EVT_POINTER_ABORT))
         loop_wake(); /* after the post: the pass this wakes finds the event */
+    else if (r[0] >= EVT_POINTER_FIRST && r[0] <= EVT_POINTER_ABORT && queue_filling(loop))
+        loop_end();
     return ret;
 }
 
@@ -1386,6 +1404,7 @@ static int restart_refused(int key, int restarts) {
  * written directly: mclSetPlayMode would end advanced play. */
 static int change_music(int next) {
     headset_manual();
+    if (next && !press_natural && autoplay_ask()) return 0; /* nothing follows: the artist's next album, in a moment */
     /* Stock's skip past a file it can't play is automatic, and never asks. */
     if (!press_natural && restart_refused(next, place_held() && change_restarts(next)))
         return 0; /* the caller toasts -1 (no storage) and -5 */

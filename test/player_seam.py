@@ -42,7 +42,13 @@ CHAIN_LINKS = {96000: 192000, 48480: 144480, 113760: 209760}  # a first link's f
 SHORT = 50, 500, 8000, 22000
 
 
-def ffmpeg(*args): subprocess.check_call(['ffmpeg', '-v', 'error', '-y', *map(str, args)])
+def ffmpeg(*args):
+    """An MP4's edits count in its movie's ticks: 44100 a second, so in samples, which generate's own edits are in.
+    Newer FFmpegs choose the track's rate by themselves; 6.1 writes milliseconds, where an edit 5000 short of 2 s is
+    under 0 and one of a few samples can't be said."""
+    *args, path = args
+    ticks = ['-movie_timescale', 44100] if str(path).endswith('.m4a') else []
+    subprocess.check_call(['ffmpeg', '-v', 'error', '-y', *map(str, [*args, *ticks, path])])
 
 
 def source(path, seed, rate, samples=None):
@@ -428,7 +434,8 @@ def crossfade(exe, root, aud, tmp, sources):
 def bluetooth(exe, root, aud, tmp):
     """Through the 48 kHz resampler: M4A's seam against FLAC's, the same music with no seam at all."""
     player = Player(exe, root, aud, tmp)
-    for command in '{mcl-setoutputway\\1}', '{mcl-setvol\\100}', '{mcl-softvolflag\\1}':  # without a volume, silence
+    # without a volume, silence; V1.39 takes a side each, left << 8 | right, as demo's mclSetBtVol packs them
+    for command in '{mcl-setoutputway\\1}', '{mcl-setvol\\%d}' % (100 << 8 | 100), '{mcl-softvolflag\\1}':
         player.e.send_cmd(command)
         player.e.run(0.05)
     frames = SAMPLES * 48000 // 44100

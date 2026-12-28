@@ -232,6 +232,7 @@ void soft_cut(void) {
     soft_at = now_ms();
     soft_rescue = soft_at + SOFT_RESCUE_MS;
 }
+int soft_waiting(void) { return soft_rescue != 0; }
 int goodbye_on(void); /* goodbye.c: a line closed for the last time stays closed */
 void soft_poll(void) {
     if (!soft_rescue || goodbye_on() || now_ms() < soft_rescue) return;
@@ -239,13 +240,46 @@ void soft_poll(void) {
     if (mclGetPlayStatus() == 2) mclSetMute(0);
 }
 
-/* The PEQ filter into the chain, in bypass, for the visualizer's tap, a fade or Mono Audio: boot
- * leaves it out with the EQ off, and any peq_stock_eq since (the EQ switched) has put it in. Only
- * while something plays (1 stopped), so a call while stopped is simply made again later.
- * ponytail: whether an attach while stopped would stick is unknown; waiting for play covers both.
- */
+/* The PEQ filter into the chain, in bypass with the EQ off, for the visualizer's tap, a fade, Mono Audio or Real
+ * Surround Sound: boot leaves it out with the EQ off. Each of those calls this again and again while it is on.
+ * It was sent once a connection and taken as done. But stock's mclSetEq sends nothing while hciplayer has no song
+ * (MCL_ACTIVE 0: between two songs, or the song a video set aside, whose status is paused), nor before it has connected:
+ * then the filter stayed out until the next start, and Real Surround Sound's switch changed nothing (Q2 Core 2.0.0).
+ * So it is sent only with a song there, and the filter's own count of its blocks (CHAIN_FILE) says it is in: while a
+ * song plays and the count stands still, it is sent again, after 2 s, then 4, 8 and every CHAIN_MAX_MS (a format that
+ * plays without filters never counts). A second one changes nothing for a filter that is in. */
+#define CHAIN_MS 2000
+#define CHAIN_MAX_MS 60000
+static struct {
+    volatile int *blocks;
+    int seen;
+    unsigned at, gap; /* the last look that found it counting, or the last message; how long to give it */
+} chain __attribute__((section(".scratch")));
+/* Made on the first UI pass, so hciplayer finds it at its first block. */
+void chain_start(void) {
+    if (!chain.blocks) chain.blocks = shared_int(CHAIN_FILE ".tmp", CHAIN_FILE);
+}
 void peq_chain(void) {
-    if (!peq_chained && !g_equalizer_flag && mclGetPlayStatus() != 1) peq_attach();
+    int status = mclGetPlayStatus();
+    if (status == 1 || !*(volatile unsigned char *)MCL_ACTIVE) return;
+    unsigned now = time_now_ms();
+    chain_start();
+    if (chain.blocks && *chain.blocks != chain.seen) {
+        chain.seen = *chain.blocks, chain.at = now, chain.gap = CHAIN_MS;
+        return;
+    }
+    if (peq_chained || g_equalizer_flag) { /* sent: is it in? */
+        if (!chain.blocks) return;
+        if (status != 2) chain.at = now; /* paused, nothing counts */
+        if (now - chain.at < chain.gap) return;
+        chain.gap = !chain.gap ? CHAIN_MS : chain.gap >= CHAIN_MAX_MS / 2 ? CHAIN_MAX_MS : chain.gap * 2;
+    } else
+        chain.gap = CHAIN_MS;
+    chain.at = now;
+    if (g_equalizer_flag)
+        peq_stock_eq(1);
+    else
+        peq_attach();
 }
 
 /* Mono Audio (Q2POD MONO, read once): MONO_FILE holds it for hciplayer's filter and q2video, which
@@ -319,11 +353,11 @@ static void refresh(int save) {
         write_int_config(xf.on, "Q2POD", "XFADE");
         write_int_config(xf.seconds, "Q2POD", "XFADESEC");
     }
-    void *row = widget_lookup(window_manager(), XF_ROW, 1);
+    void *row = named_row(XF_ROW);
     if (row) row_text(row);
-    if ((row = widget_lookup(window_manager(), WHEEL_ROW, 1))) wheel_text(row);
-    if ((row = widget_lookup(window_manager(), RS_ROW, 1))) rs_text(row);
-    if ((row = widget_lookup(window_manager(), NS_ROW, 1))) night_text(row);
+    if ((row = named_row(WHEEL_ROW))) wheel_text(row);
+    if ((row = named_row(RS_ROW))) rs_text(row);
+    if ((row = named_row(NS_ROW))) night_text(row);
     if (!xf.page) return;
     char t[16];
     if (xf.ctx == 1)
@@ -426,7 +460,7 @@ int xfade_page(void *top) { return xf.page && top == xf.page ? 1 + xf.ctx : 0; }
 int xfade_open(void *ctx, void *event) {
     int mode = (int)(long)ctx, wheel = mode == 1;
     settings();
-    if (xf.page) return 0;
+    if (!page_free(xf.page, gone)) return 0;
     void *wm = window_manager(), *below = window_manager_get_top_window(wm);
     navigator_to("playset/bootvol_page");
     void *page = window_manager_get_top_window(wm);
@@ -522,6 +556,7 @@ void xfade_poll(int next, int shuffled) {
     unsigned pos = (unsigned)I(MCL_POS, 0), n = q ? deque_size(q) : 0;
     if (!xf.flag && (next == -1 || pos >= n)) return; /* nothing playing on: no config read yet */
     settings();
+    if (!xf.on && !xf.flag) return; /* off, and no word a player could have read: nothing to keep */
     if (xf.flag && *xf.flag & XF_MS)
         peq_chain(); /* the fade runs in the filter, once something plays */
     int in = next >= 0 && pos < n && (unsigned)next < n; /* records, not positions: a new queue */
@@ -530,15 +565,16 @@ void xfade_poll(int next, int shuffled) {
     else if (xf.flag && !xf.counted && access("/tmp/notfile", 0) && access("/tmp/notsupport", 0) &&
              !navigator_window_is_exist("msginfo_dialog"))
         xf.counted = 1, ++xf.stops;
+    void *a = in ? deque_at(q, pos) : 0, *b = in ? deque_at(q, (unsigned)next) : 0;
     /* the rows' paths too: Play Next moves rows' bytes, so a row's address can hold another song */
     int key[8] = { xf.on ? xf.seconds : 0,
                    *(volatile unsigned char *)MCL_GAPLESS,
-                   in ? (int)deque_at(q, pos) : 0,
-                   in ? (int)deque_at(q, (unsigned)next) : 0,
+                   (int)a,
+                   (int)b,
                    shuffled && next != -1 && pos < n,
                    xf.stops,
-                   in ? (int)P(deque_at(q, pos), REC_PATH) : 0,
-                   in ? (int)P(deque_at(q, (unsigned)next), REC_PATH) : 0 };
+                   a ? (int)P(a, REC_PATH) : 0,
+                   b ? (int)P(b, REC_PATH) : 0 };
     if (xf.done && !memcmp(key, xf.key, sizeof key)) return;
     memcpy(xf.key, key, sizeof key);
     int ms = key[0] && key[1] &&

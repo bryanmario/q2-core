@@ -1,5 +1,33 @@
 # Changelog
 
+- **Q2 Core 2.0.1**:
+  - Now Playing: going back after playing a song from **Go to Artist** or **Go to Album** no longer shows an empty page.
+  - Settings: a page opened a second time, from Now Playing's **Playback Settings** or Quick Settings, shows its rows and moves its switches. **Real Surround Sound**'s could come up without names, and its switches stood still.
+  - Playback: **Real Surround Sound** says when **Mono Audio** or **Line Out** keeps it from working.
+  - Playback: with **Autoplay** on, **Next** at the end of an album goes on to the next one, also from an album of one song, which started again. **Continue Into Library** goes on past the first album it adds.
+  - Sound: **Starting Volume** turns on and off with **Center**, and says what the volume is when it is off.
+- **Q2 Core 2.0.0** (with everything from 1.9.9, which was not released):
+  - Playback: **Real Surround Sound** turns on and off at once, whatever was played before. After a start, a video or a change of song it could stay without effect until the next start, and so could **Mono Audio**, **Crossfade** and the visualizers.
+  - About: the serial number's QR code is black on white, and the page behind it is dimmed.
+  - Lists: no lines across the selection's color.
+  - Battery: with the screen off and a song playing, the Q2 wakes far less often. The sound and the buttons work as before.
+  - Battery: MP3 files, the EQ, **Crossfade** and **Real Surround Sound** take much less work to play. MP3 files sound exactly as they did.
+  - Battery: Home, Settings, long lists, **Halo**, **VU Meters** and the lit lock screen redraw only what moves. They look the same.
+  - Battery: **Auto Power Off** is set to 10 minutes. It counts idle time only: not while music plays, a cable is in, or the library is updating. A different time you picked stays, and so does Standby. If it was off, it is set to 10 minutes once, and you can turn it off again.
+  - Playback: **Real Surround Sound** and **Non-Oversampling** are off until you turn them on. If you turned either one on or off yourself, your choice stays.
+  - Playback: **Real Surround Sound** is improved. Bass sits in the middle, where it leaned a little to the left, and the sound is clearer, with a shorter echo. It is off until you turn it on.
+  - Playback: with **Real Surround Sound** on, a song no longer echoes into the next one after a gap or a skip, and mono songs play as loud as the others.
+  - Playback: **Real Surround Sound** plays 4 dB quieter, so loud songs keep their peaks.
+  - Playback: loud peaks are eased down, not cut off, with the EQ on and during **Crossfade**. No thump when an EQ band changes, and no tick when **Real Surround Sound** is turned on during a song.
+  - Bluetooth: every volume step works, also on simple USB DACs. Headphones linked at 48 kHz keep more of the highest treble. Connecting headphones leaves music on the jack or a USB DAC alone.
+  - Up Next: a song you pick eases onto the first page of Now Playing. Up Next, **Go to Album** and **Go to Artist** ease in and out.
+  - Home: the right side fades from one background to the other.
+  - Genres and Era: the lit name no longer jumps in size as the wheel stops.
+  - Personalization: the accent color **Lagoon** has white words on deeper tones.
+  - Display: **Screen Off Time** has **Never**.
+  - Playback: **Keep Screen On** is now **Always-On Visualizers**, and has moved here from Display. Your setting is kept.
+  - Now Playing: going back after using **Go to Artist** twice no longer restarts the Q2.
+  - Wi-Fi: turning it on just as it was switching off works.
 - **Q2 Core 1.9.8**:
   - Up Next: a song carried with **Move** stays in view wherever it goes. Carried up more than a screen from where it was picked up, it showed as an empty bar, and songs near it went missing.
   - Files: a folder slides in as one piece, also when you press **Return** quickly. Its names moved while the folder icons, the numbers of items and the arrow stood still, so they ran over each other. A long folder name no longer runs under the arrow.

@@ -193,6 +193,7 @@ typedef struct {
     unsigned np_hash; /* of the album text, position and queue length shown, 0 to refresh */
     unsigned np_art;  /* the track and player cover img_cover last took (np_art_poll) */
     unsigned np_seen; /* the track and tags the page's update last drew (np_update_poll) */
+    unsigned char np_stale; /* the page's 250 ms update rested while dark (ringnav_np_tick) */
     int np_left;
     /* Minimal's album marquee: np_off px scrolled of the np_over px the album overflows its label.
      */
@@ -520,6 +521,8 @@ void neo_scroll_in(void *canvas, int x, int y, int len, unsigned c, int a0);
 int neo_ask(void *win);
 void neo_ask_dress(void *w, void *canvas), neo_ask_paint(void *w, void *canvas, int lit);
 void neo_message(void *canvas, const char *s, int x, int y); /* neo_glass.c */
+int neo_page_covers(void *win, void *canvas); /* neo.c: no fill of stock's under the page's own ground */
+int coverflow_covers(void *win);              /* coverflow.c: Cover Flow's frame is all of its window */
 int note_up(void); /* navigation.c: the player's own message is on the screen */
 int recap_page(void *win), photo_shown(void *win); /* a page of Recap's; one photo on the screen */
 void dither_paint(void *canvas);
@@ -748,6 +751,7 @@ int rated_albums(void *ctx, void *event);
 int rt_closed(void *ctx, void *event);
 int ratings_menu(void *ctx, void *event);
 void ratings_copy_due(void);
+int ratings_copying(void); /* its copy is under way, a page of rows a UI pass */
 void ratings_copy_poll(void);
 int rt_play(void *ctx, void *event);
 
@@ -809,6 +813,7 @@ void *songs_by_id(const unsigned *ids, unsigned n);           /* library_lists.c
 /* Which of the pages built under one name a window is, so each keeps its own row (context_now): display_page's and
  * playset_page's sub-pages, For You's song lists. */
 #define PAGE_PART "_page_part"
+void page_only(void *win, int part);                             /* navigation.c: its older copy goes */
 #define PL_ACTION "_pl_action"
 #define PL_ACT "_pl_act"
 #define PL_ROW "_pl_row"

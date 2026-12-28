@@ -88,6 +88,7 @@
 #define LCD_DRAW_MODE 0xcc   /* lcd_begin_frame @0x65e7c8 */
 #define LCD_DRAW_NORMAL 0    /* 1 a window animation's */
 #define LCD_DIRTY 0xf8       /* the frame's rect, x y w h; lcd_begin_frame sets it */
+#define LCD_DIRTY_RECTS 0x108 /* what end_frame takes to the panel (0x63da94): a count, the box round them, then each */
 #define LCD_OFFLINE_FB 0x110 /* the buffer drawn into */
 #define LCD_LINE_LENGTH 0x124
 #define LCD_FORMAT 0x128
@@ -443,6 +444,18 @@ static inline int arc_out(int r, int y) {
  * press, the turn idles SCREEN_OFF_SLEEP_MS. A calibration knob: what no key announces (a cable, a
  * headset, a cast starting) is seen up to this late. */
 #define DARK_IDLE_SLEEP_MS 1000
+/* Screen off and a song well under way (navigation.c far_in_track, dark_busy): a turn a second too.
+ * A key, a headset's key or a wheel tick ends the idle at once (loop_wait), and a change of the
+ * playback, Bluetooth or AirPlay state does within stock's 200 ms status sync (dark_watch). The
+ * turn is back to SCREEN_OFF_SLEEP_MS from DARK_PLAY_NEAR_S before the song's end: Gapless's next
+ * file goes under 6 s from it, and the position runs up to four times as fast there (Crossfade's
+ * hold fills at twice real time, 2x speed doubles it again). So it is for DARK_STILL_MS after a key
+ * or such a change: the volume bar a dark wheel turn opens counts its time out in turns, about 8 s
+ * of the short ones. A sleep timer's last DARK_SLEEP_END_S keep the short turn too. */
+#define DARK_PLAY_SLEEP_MS 1000
+#define DARK_PLAY_NEAR_S 15
+#define DARK_STILL_MS 10000
+#define DARK_SLEEP_END_S 10
 /* A wheel turn with the screen off idles neither for this long after a tick (ringnav_sleep): a
  * tick ends a dark idle anyway (loop_wait), and this keeps the passes between a turn's ticks at
  * stock's pace too. A calibration knob. */

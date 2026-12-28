@@ -3013,6 +3013,14 @@ void coverflow_paint(void *w, void *canvas) {
                   (cf_ground_ink() & 0xffffff) | 0xe6000000u, 0);
 }
 
+/* coverflow_paint is about to lay the frame over all of win. */
+int coverflow_covers(void *win) {
+    return win && win == cf.page && cf.screen == COVERS && !fl.panel && fx.frame && fx.drawn && cf.covers && cf.slide &&
+           widget_get_visible(cf.covers) && widget_get_visible(cf.slide) && !I(cf.covers, W_X) && !I(cf.covers, W_Y) &&
+           !I(cf.slide, W_X) && !I(cf.slide, W_Y) && I(cf.covers, W_H) >= I(win, W_H) && I(cf.slide, W_H) >= I(win, W_H) &&
+           cfs.view_h >= I(win, W_H) && widget_count_children(cf.slide) > 0;
+}
+
 /* Touch (docs/internals.md#coverflow-touch). The slide_menu stays insensitive: the covers' view
  * takes the touch and moves the offset itself, so stock's drag and throw never run. A drag follows
  * the finger, CF_DRAG_PX an album; the release glides on at the finger's speed, decelerating,
@@ -3804,6 +3812,10 @@ void coverflow_flip_skip(void) {
 
 static int flip_tick(const void *unused) {
     unsigned now = (unsigned)time_now_ms();
+    if (np_fading()) { /* the page itself is on its way in: the turn after it */
+        fl.t0 = now - (unsigned)fl.last;
+        return 8; /* RET_REPEAT */
+    }
     int ms = (int)(now - fl.t0);
     /* the page's own first frames are late: the turn waits for them instead of jumping ahead */
     if (fl.land && ms < 2 * fl.ms + 2000 && ms - fl.last > 3 * FLIP_TICK_MS) ms = fl.last + 2 * FLIP_TICK_MS, fl.t0 = now - (unsigned)ms;
@@ -4129,8 +4141,10 @@ static int keyup(void *ctx, void *event) {
          * own Return is navigator_back too; its cleanup runs on EVT_WINDOW_CLOSE), so Return
          * lands on the Artists list; the playlists' on Library, with Playlists. */
         void *under = page_under();
+        np_fade_keep(); /* over Now Playing (Go to Album): back into it */
         if (under) window_manager_close_window_force(window_manager(), under);
         navigator_back();
+        np_fade_show(0);
     } else
         navigator_back_to_home();
     return 11; /* RET_STOP */
@@ -4430,12 +4444,14 @@ static struct {
     unsigned asked, pane_read, count_timer, pane_timer;
     int clip[4]; /* the canvas clip while the art paints, restored after */
     int clipped;
+    int next; /* the highlighted row's kind; the pane's (kind) follows a frame later where it turns (pane_after) */
 } home __attribute__((section(".scratch")));
 extern int ipod_home(void), ipod_home_rockbox(void), home_shortcut_open(void *, void *),
     home_lib_on(void), row_preview_on(void), library_search(void);
 extern void library_rows(void *list);
 extern int neo_cover(void *w, const char *url); /* neo.c: the look */
-extern void neo_pane(void *w, void *canvas, int x, int y, int covers, const char *icon, const char *name,
+extern unsigned neo_cover_key(void);
+extern void neo_pane_turn(int covers), neo_pane(void *w, void *canvas, int x, int y, int covers, const char *icon, const char *name,
                      const char *detail),
     neo_greet(void);
 extern const char *neo_greeting(void);
@@ -4478,8 +4494,10 @@ unsigned char now_cover(void *r, const char **file) {
 
 /* Repaint every window once the paint that changed the art is over: AWTK drops what a paint
  * invalidates when the frame ends, so the new art would reach only regions repainted later. */
+void rowpics_quiet(int on), rowpics_drop(void *win); /* rowpics.c */
 static int home_repaint(const void *unused) {
     home.repaint = 0;
+    rowpics_drop(home.win);
     widget_invalidate_force(window_manager(), 0);
     return 0; /* RET_REMOVE */
 }
@@ -4512,6 +4530,19 @@ static const char *const pane_icons[] = { "note",   "note", "shuffle", "stack", 
                                           "note",   "heart", "search", "refresh", "sparkle" };
 extern int library_row_kind(void *row);
 static int pane_covers(void) { return home.kind <= PANE_COVER && !home.pane; }
+/* The pane's ground were the kind k: the playing song's blur (1), or the rows' own. */
+static int pane_ground(int k) { return k <= PANE_COVER && !home.pane && neo_cover_key(); }
+/* The pane shows the kind k from the next frame on; from one ground to the other it fades (pane_fade.c). The list beside it
+ * is what it was, so its rows' pictures stay (Q2 Core 1.9.9; each step of Home's wheel made them all again). */
+static void pane_turn(int k) {
+    int turns = pane_ground(k) != pane_ground(home.kind);
+    home.kind = home.next = k;
+    if (turns) neo_pane_turn(pane_covers());
+    pane_fade(home.win, turns);
+    rowpics_quiet(1);
+    pane_invalidate();
+    rowpics_quiet(0);
+}
 
 /* The decoded image (data, stride, channel order o, w x h) box filtered to aw x ah texels at out,
  * ostride texels a row, over the grey paper (a byte). Alpha-weighted sums, so only the average
@@ -4686,29 +4717,80 @@ void coverflow_spin_close(void) {
     memset(&spin, 0, sizeof spin);
 }
 
-/* The disc into d (pitch texels a row) from tex, t = 2 * side texels a side; clear past its smooth edge. */
-void spin_render(unsigned *d, int pitch, int side, const unsigned *tex, float angle) {
+/* p's four texels at u, v (1/256ths): lerp(lerp(p[0], p[1], u), lerp(p[t], p[t + 1], u), v), alpha 0, in half the
+ * products: a * (256 - k) + b * k is (a << 8) + (b - a) * k, borrows between the channels and all. */
+HOT unsigned spin_tap(const unsigned *p, int t, unsigned u, unsigned v) {
+    unsigned a = p[0] & 0xff00ffu, b = p[1] & 0xff00ffu, c = p[t] & 0xff00ffu, e = p[t + 1] & 0xff00ffu;
+    a = ((a << 8) + (b - a) * u + 0x800080u) >> 8 & 0xff00ffu, c = ((c << 8) + (e - c) * u + 0x800080u) >> 8 & 0xff00ffu;
+    unsigned rb = ((a << 8) + (c - a) * v + 0x800080u) >> 8 & 0xff00ffu;
+    a = p[0] >> 8 & 255, b = p[1] >> 8 & 255, c = p[t] >> 8 & 255, e = p[t + 1] >> 8 & 255;
+    a = ((a << 8) + (b - a) * u + 128) >> 8, c = ((c << 8) + (e - c) * u + 128) >> 8;
+    return rb | (((a << 8) + (c - a) * v + 128) & 0xff00u);
+}
+/* The disc into d (pitch texels a row) from tex, t = 2 * side texels a side; clear past its smooth edge. screen: d is
+ * the screen's own pixels, opaque, and the disc goes over them as stock's image blend (0x6cc4d0) puts it. The rows'
+ * ends are found by steps from the last row's; a px along a row, u and v move by the turn's cosine and sine. */
+HOT void spin_draw(unsigned *d, int pitch, int side, const unsigned *tex, float angle, const int screen) {
     int t = 2 * side, cs = (int)(cosf(angle) * 512), sn = (int)(sinf(angle) * 512), in = (side - 2) * (side - 2),
-        out = (side + 2) * (side + 2);
-    for (int y = 0; y < side + 2; ++y, d += pitch)
-        for (int x = 0; x < side + 3; ++x) {
-            int dx = 2 * x - side - 2, dy = 2 * y - side - 1, r = dx * dx + dy * dy; /* from the middle, in half px */
-            if (r >= out) {
-                d[x] = 0;
-                continue;
+        out = (side + 2) * (side + 2), mid = side / 2 + 1, x0 = mid, x1 = mid;
+    for (int y = 0; y < side + 2; ++y, d += pitch) {
+        int dy = 2 * y - side - 1; /* from the middle, in half px, as dx */
+#define SPIN_R(x) ((2 * (x) - side - 2) * (2 * (x) - side - 2) + dy * dy)
+        while (x0 && SPIN_R(x0 - 1) < out) --x0;
+        while (x0 < mid && SPIN_R(x0) >= out) ++x0;
+        while (x1 && SPIN_R(x1 - 1) <= in) --x1;
+        while (x1 < mid && SPIN_R(x1) > in) ++x1;
+        int end = side + 3 - x0, solid = SPIN_R(x1) <= in ? x1 : end, dx = 2 * x0 - side - 2;
+        /* back to the cover, in 1/256 texels from its first texel's centre */
+        int u = ((dx * cs + dy * sn) >> 1) + (t - 1) * 128, v = ((dy * cs - dx * sn) >> 1) + (t - 1) * 128;
+        if (!screen)
+            for (int x = 0; x < x0; ++x) d[x] = d[side + 2 - x] = 0;
+        for (int x = x0; x < end; ++x, u += cs, v -= sn) {
+            if (x == solid) /* its texels are all inside the cover, and it hides what it lies on */
+                for (; x < side + 3 - x1; ++x, u += cs, v -= sn) {
+                    unsigned c = spin_tap(tex + (v >> 8) * t + (u >> 8), t, (unsigned)u & 255, (unsigned)v & 255);
+                    d[x] = screen ? bgra(c) : 0xff000000u | c;
+                }
+            if (x >= end) break;
+            int r = SPIN_R(x), eu = u < 0 ? 0 : u > (t - 1) * 256 - 1 ? (t - 1) * 256 - 1 : u,
+                ev = v < 0 ? 0 : v > (t - 1) * 256 - 1 ? (t - 1) * 256 - 1 : v;
+            float part = (float)(side * side - r) / (float)(4 * side) + .5f; /* how much of the px the disc covers: the
+                                                                              * root, by its tangent there */
+            unsigned a = part <= 0 ? 0 : part >= 1 ? 255 : (unsigned)(part * 255 + .5f),
+                     c = spin_tap(tex + (ev >> 8) * t + (eu >> 8), t, (unsigned)eu & 255, (unsigned)ev & 255);
+            if (!screen)
+                d[x] = a << 24 | c;
+            else if (a > 0xf8)
+                d[x] = a << 24 | (bgra(c) & 0xffffffu);
+            else if (a) {
+                unsigned s = bgra(c), was = d[x], n = 255 - a;
+                d[x] = 0xff000000u | (((s & 0xff00ffu) * a + (was & 0xff00ffu) * n) >> 8 & 0xff00ffu) |
+                       (((s >> 8 & 255) * a + (was >> 8 & 255) * n) & 0xff00u);
             }
-            /* back to the cover, in 1/256 texels from its first texel's centre */
-            int u = ((dx * cs + dy * sn) >> 1) + (t - 1) * 128, v = ((dy * cs - dx * sn) >> 1) + (t - 1) * 128;
-            u = u < 0 ? 0 : u > (t - 1) * 256 - 1 ? (t - 1) * 256 - 1 : u;
-            v = v < 0 ? 0 : v > (t - 1) * 256 - 1 ? (t - 1) * 256 - 1 : v;
-            const unsigned *p = tex + (v >> 8) * t + (u >> 8);
-            unsigned fx1 = (unsigned)u & 255, fy1 = (unsigned)v & 255, a = 255;
-            if (r > in) { /* how much of the px the disc covers */
-                float c = (float)(side * side - r) / (float)(4 * side) + .5f; /* the root, by its tangent there */
-                a = c <= 0 ? 0 : c >= 1 ? 255 : (unsigned)(c * 255 + .5f);
-            }
-            d[x] = a << 24 | (lerp(lerp(p[0], p[1], fx1), lerp(p[t], p[t + 1], fx1), fy1) & 0xffffffu);
         }
+#undef SPIN_R
+    }
+}
+void spin_render(unsigned *d, int pitch, int side, const unsigned *tex, float angle) {
+    spin_draw(d, pitch, side, tex, angle, 0);
+}
+/* The same straight onto the screen at x, y of it; the caller has looked that all of it lies there. */
+void spin_screen(unsigned *fb, int pitch, int x, int y, int side, const unsigned *tex, float angle) {
+    spin_draw(fb + y * pitch + x, pitch, side, tex, angle, 1);
+}
+#define LCD_ALPHA 0xe4 /* a byte: the global alpha (lcd_set_global_alpha 0x65e9a4) */
+/* The disc's frame at x, y of the canvas can go straight onto the screen: a paint of the screen itself, at full
+ * strength, that draws all of it. */
+static unsigned *spin_direct(void *canvas, int x, int y, int fw, int fh) {
+    void *lcd = P(canvas, CANVAS_LCD);
+    int old[4], clip[4];
+    x += I(canvas, CANVAS_X), y += I(canvas, CANVAS_Y);
+    if (!lcd || I(lcd, LCD_DRAW_MODE) != LCD_DRAW_NORMAL || I(lcd, LCD_FORMAT) != LCD_BGRA8888 ||
+        I(lcd, LCD_LINE_LENGTH) != 4 * I(lcd, LCD_W) || ((const unsigned char *)lcd)[LCD_ALPHA] != 255 || x < 0 || y < 0 ||
+        x + fw > I(lcd, LCD_W) || y + fh > I(lcd, LCD_H) || !clip_within(canvas, old, clip, x, y, fw, fh) ||
+        clip[2] != fw || clip[3] != fh)
+        return 0;
+    return P(lcd, LCD_OFFLINE_FB);
 }
 
 int coverflow_spin(void *w, void *canvas, const char *url, unsigned key, int x, int y, int side, float angle) {
@@ -4736,7 +4818,12 @@ int coverflow_spin(void *w, void *canvas, const char *url, unsigned key, int x, 
         widget_unload_image(w, bitmap);
         if (!data) return 0;
     }
-    unsigned *d = (unsigned *)bitmap_lock_buffer_for_write(spin.frame);
+    unsigned *d = spin_direct(canvas, x, y, fw, fh);
+    if (d) {
+        spin_screen(d, I(P(canvas, CANVAS_LCD), LCD_W), x + I(canvas, CANVAS_X), y + I(canvas, CANVAS_Y), side, spin.tex, angle);
+        return 1;
+    }
+    d = (unsigned *)bitmap_lock_buffer_for_write(spin.frame);
     if (!d) return 0;
     spin_render(d, (int)(bitmap_get_line_length(spin.frame) / 4), side, spin.tex, angle);
     bitmap_unlock_buffer(spin.frame);
@@ -4804,7 +4891,7 @@ static const char *pane_words(char *t, unsigned size, const char **detail) {
 /* A paint can't invalidate (AWTK drops it with the frame), so the frame after. */
 static int pane_after(const void *unused) {
     home.pane_timer = 0;
-    pane_invalidate();
+    pane_turn(home.next);
     return 0; /* RET_REMOVE */
 }
 
@@ -4840,12 +4927,18 @@ void coverflow_home_row(void *surface, void *row, int id, int painting) {
                                                  : PANE_LIBRARY;
         }
     }
-    if (kind == home.kind) return;
-    home.kind = kind;
-    if (painting)
-        rearm(&home.pane_timer, pane_after, 0);
-    else
-        pane_invalidate();
+    if (kind == (home.pane_timer ? home.next : home.kind)) return;
+    home.next = kind;
+    if (!painting) {
+        pane_turn(kind);
+        return;
+    }
+    /* a turn seen on Home waits for pane_after, or its first frame would show where it ends */
+    void *wm = window_manager();
+    if (pane_ground(kind) == pane_ground(home.kind) || window_manager_get_top_window(wm) != home.win ||
+        window_manager_is_animating(wm))
+        home.kind = kind;
+    rearm(&home.pane_timer, pane_after, 0);
 }
 
 #define PANE_COUNT_MS 400  /* once Home has slid back */
@@ -4916,6 +5009,7 @@ static int home_counts(const void *unused) {
 static int home_foreground(void *ctx, void *event) {
     rearm(&home.count_timer, home_counts, PANE_COUNT_MS);
     home.row = 0; /* the pane's kind again: Row Preview may have changed in Settings */
+    rowpics_drop(home.win);
     neo_greet();
     return 0;
 }
@@ -4956,11 +5050,12 @@ void coverflow_home_clip(void *w, void *canvas, int begin) {
         (w != home.art && w != home.list && w != home.sets && w != home.lib))
         return;
     if (!begin) {
-        if (w == home.art && P(canvas, CANVAS_LCD)) {
+        if (w == home.art && P(canvas, CANVAS_LCD) && !pane_fade_holds(canvas)) {
             char t[24];
             const char *detail, *name = pane_words(t, sizeof t, &detail);
             neo_pane(w, canvas, HOME_SPLIT_W - I(w, W_X), -I(w, W_Y), pane_covers(), pane_icons[home.kind], name,
                      detail);
+            pane_fade_painted(1, canvas);
         }
         if (home.clipped) canvas_set_clip_rect(canvas, home.clip);
         home.clipped = 0;

@@ -84,11 +84,16 @@ static void warm(void *lcd) {
     x = x < 0 ? 0 : x, y = y < 0 ? 0 : y;
     x1 = x1 > (int)w ? (int)w : x1, y1 = y1 > (int)h ? (int)h : y1;
     if (x1 <= x || y1 <= y) return;
+    const unsigned char *g = ns.g, *b = ns.b;
+    unsigned was = NS_DONE << 24, is = was; /* the last colour and what it became: most of a line is one colour */
     for (unsigned *line = fb + y * w + x, *last = fb + y1 * w + x; line < last; line += w)
         for (unsigned *p = line, *end = line + (x1 - x); p < end; ++p) {
             unsigned c = *p;
-            if (c >> 24 != NS_DONE)
-                *p = NS_DONE << 24 | (c & 0xff0000) | ns.g[c >> 8 & 255] << 8 | ns.b[c & 255];
+            if (c != was) {
+                if (c >> 24 == NS_DONE) continue;
+                was = c, is = NS_DONE << 24 | (c & 0xff0000) | (unsigned)g[c >> 8 & 255] << 8 | b[c & 255];
+            }
+            *p = is;
         }
 }
 

@@ -176,6 +176,11 @@ double peq_auto(const peq_preset *p, int rate);
 void peq_reset(peq_dsp *d, int rate, int channels, const peq_preset *p);
 int peq_update(peq_dsp *d, const peq_preset *p);
 void peq_process(peq_dsp *d, float *audio, unsigned frames);
+/* A settled stereo block on the SIMD unit (peq_msa.c), the same bits as the plain C's; 0: not run. peq_simd is it where
+ * peq_player.c found it to work, else null. */
+typedef int peq_block(peq_engine *e, const int *list, int n, float *audio, unsigned frames);
+extern peq_block *peq_simd;
+int peq_msa(peq_engine *e, const int *list, int n, float *audio, unsigned frames);
 
 /* The visualizer's PCM tap (docs/internals.md#visualizer-ipod): hciplayer's filter writes what
  * plays, its first two channels and above 48 kHz every rate / 44100th frame, to ring[seq %
@@ -193,6 +198,7 @@ typedef struct {
 } vis_tap;
 long long now_ns(void);
 unsigned long long now_ms(void);
+int have_msa(void); /* peq_player.c: the SIMD unit is there */
 /* Crossfade (docs/internals.md#crossfade): demo writes the next track change's fade, an int in ms,
  * 0 for none; hciplayer's filter maps the file read-only and holds the outgoing track's tail for
  * it. */
@@ -207,6 +213,11 @@ unsigned long long now_ms(void);
 #define SWAP_FILE PEQ_ROOT "/tmp/q2swap"
 /* Real Surround Sound: 1 while it is on for the headphones that play (sound_effects.c). */
 #define SURROUND_FILE PEQ_ROOT "/tmp/q2surround"
+/* 1 while the screen is off in the middle of a track (sound_effects.c player_dark): hciplayer fills its buffer less
+ * often then (hci_fill_wait, docs/internals.md#battery). */
+#define DARK_FILE PEQ_ROOT "/tmp/q2dark"
+/* The filter counts the blocks it plays here, an int demo makes: how demo knows it is in the chain (peq_chain). */
+#define CHAIN_FILE PEQ_ROOT "/tmp/q2chain"
 /* AirPlay (docs/internals.md#airplay-sender): the q2-airplay card app makes CAST_FILE, a cast_tap,
  * whole under another name and renames it, and keeps it. While the app reads (want, its CAST_CLOCK,
  * less than CAST_STALE old) hciplayer's filter puts what plays into ring[seq % CAST_RING] at
@@ -273,6 +284,7 @@ void mute_stamp(void);
 /* Soft stop (crossfade.c): the ramp before a pause, the level back under the closed line, the fade
  * before a manual change of track, and the poll that opens the line if no start followed. */
 void soft_ramp(void), soft_restore(void), soft_cut(void), soft_poll(void);
+int soft_waiting(void); /* soft_poll has a line to open again */
 /* librespot (spotify.c) and its restart loop, whose pid its launcher left, stopped: Spotify's idle
  * stop and Home's Rockbox row, which lets ALSA go too. A q2video sink ends with librespot's pipe.
  */
@@ -300,13 +312,28 @@ typedef struct af_instance {
     struct af_instance *next, *prev;
     double delay, mul;
 } af_instance;
-/* id: one per filter instance, for crossfade and the carried filter memory; fresh: negotiated, not
- * yet played; ending: its last block was filtered near the track's end */
+/* One gain for all channels. top: the frame's peak as the output gets it. Over full scale it comes
+ * down at once, and held, what is left of the cut, goes back over 100 ms; within left frames, the
+ * end of a mix, if given. */
+static inline float peak_gain(float *held, float top, float release, unsigned left) {
+    float over = top > 1 ? top - 1 : 0;
+    if (!over && !*held) return 1;
+    float next = over >= *held ? over : over + (*held - over) * release;
+    if (next > over && left) {
+        float end = *held - *held / left;
+        if (end < next) next = end > over ? end : over;
+    }
+    *held = next > 1e-7f ? next : 0;
+    return *held ? (1.0f - 0x1p-23f) / (1 + *held) : 1;
+}
 typedef struct {
     struct surround *room; /* 0 while it is off */
     int rate, started, unavailable;
+    float cut; /* 0 to 1: how far down a song the room can't take is (peq_player.c sur_level) */
 } surround_dsp;
 void surround_run(surround_dsp *d, float *a, unsigned frames, int on); /* surround.c */
+/* id: one per filter instance, for crossfade and the carried filter memory; fresh: negotiated, not
+ * yet played; ending: its last block was filtered near the track's end */
 typedef struct {
     peq_dsp dsp;
     peq_preset preset;
@@ -329,6 +356,9 @@ int cf_ground_white(void);
 unsigned cf_ground_ink(void);
 void panel_font(void *label, int px, int bold);
 void *page_open(const char *name, int (*closed)(void *, void *), int (*keyup)(void *, void *));
+/* navigation.c: an older page of ours closes, unless it is in front (0); the row of that name, the front page's first */
+int page_free(void *page, int (*closed)(void *, void *));
+void *named_row(const char *name);
 void motion_open(void *page,
                  const char *name); /* navigation.c: page_open's page takes the theme's hint */
 void *page_title(void *body, const char *caption, int n);
@@ -351,7 +381,7 @@ void list_toggle(void *label, const char *title, int on); /* navigation.c: a row
 /* navigation.c: Classic's value */
 void list_value(void *label, const char *title, const char *value);
 volatile int *shared_int(const char *tmp, const char *path); /* crossfade.c */
-void surround_poll(void), nos_boot(void); /* sound_effects.c */
+void surround_poll(void), nos_boot(void), player_dark(int on); /* sound_effects.c */
 void row_split(void *label, const char *text); /* navigation.c: "Title: value" split, or the title */
 void *list_caption(void *view, const char *text); /* navigation.c: a gray line under a settings row */
 void *row_item(void *label); /* navigation.c: the row a label is in */
@@ -396,6 +426,7 @@ int image_show(void *img, const char *url, unsigned *size);
 int album_cmp(void *a, void *b);
 int spoken(const char *path);     /* navigation.c: under Podcasts or Audiobooks, or an M4B */
 void peq_attach(void);            /* peq_ui.c */
+int peq_stock_eq(int mode);       /* peq_ui.c: stock's EQ message, which puts the filter in */
 void peq_page_replace(void *old); /* peq_ui.c: the open EQ page closed for a new one */
 /* navigation.c: the settings rows pod_rows builds (pod_values and its Q2POD keys); pod_value(i) is
  * one's value (only rows with a pod_values entry), read once from config.ini. */
@@ -445,7 +476,7 @@ void eq_output(const char *key), eq_output_forget(void);
 void ringnav_eq_output_toggle(void); /* and its row's click */
 void peq_boot(void); /* clear a previous session's Simple EQ comparison before restoring playback */
 extern int peq_chained; /* peq_ui.c: peq_stock_eq ran this boot */
-void peq_chain(void);   /* crossfade.c: peq_attach once a connect (ringnav_mode), while playing */
+void peq_chain(void), chain_start(void); /* crossfade.c: the filter in the chain, sent again until it is */
 int swap_on(void);
 int mono_on(void);   /* crossfade.c: Mono Audio's setting */
 #define NS_WARM 2000 /* nightshift.c: Night Shift's temperatures, K */
@@ -499,6 +530,8 @@ int directory(void *path); /* playback.c: toolsLoadDirectory, for staged */
 void loop_wait(unsigned ms); /* playback.c: the UI loop's idle, ended early by an input */
 void loop_wake(
     void); /* playback.c: ends that idle; any thread's, once its input is where a pass finds it */
+extern volatile int loop_key;            /* playback.c: a key of the Q2's is down */
+extern volatile unsigned loop_woke_at;   /* playback.c: when loop_wake last ran */
 #define TIDAL_DIR "/mnt/mmc/.tidal" /* tidal.c's cache, Tidal Downloads' list */
 /* Download All (tidal.c): Tidal Downloads' first row's caption, a press starting or ending it; its
  * once-a-second step (ringnav_sleep); its end (Stop Streaming Services); the row written again
@@ -730,6 +763,12 @@ void playlists_edit(int edit);
 #define SHORTCUT_GROOVEBOX 10  /* IPOD SHORTCUT's Groovebox, after the ten stock-era values */
 #define SHORTCUT_NONE 11       /* IPOD SHORTCUT's None: Home has no Shortcut row */
 int page_keyup(void *ctx, void *event); /* navigation.c: Return leaves a payload page */
+/* np_fade.c: Now Playing, Up Next and Cover Flow over it fade into each other: before the change, after it, a press */
+void np_fade_keep(void), np_fade_show(int fresh), np_fade_stop(void);
+int np_fading(void);
+/* pane_fade.c: Home's right side turning between the cover's ground and the rows' */
+void pane_fade(void *win, int turns), pane_fade_end(void), pane_fade_painted(int what, void *canvas);
+int pane_fading(void), pane_fade_holds(void *canvas);
 int ringnav_localclass(int cls);        /* navigation.c: load_localclass_list's hook */
 /* app_store.c: the App Store's tabs and rows, drawn in ringnav_paint (store_paint) */
 /* games.c: s in the theme's face at px, h rows from y: align 0 from x, 1 centred on it, 2 ending at

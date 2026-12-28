@@ -14,12 +14,15 @@ static struct {
     unsigned card_at;
     int card_read;  /* stock's free space is current for this mount */
     int usb_retry;  /* USB storage detached a busy card read-only */
-    char state[96]; /* the state record last written (state_poll) */
+    unsigned state; /* what the state record last written says, 0 none (state_poll) */
+    unsigned apo_at; /* apo_poll's last look */
+    int apo_ten; /* apo_first has run */
     /* the boot logo's poll: last check, card seen mounted, its sync thread, its failure to toast */
     unsigned logo_at;
     int logo_mounted;
     volatile int logo_busy;
     const char *volatile logo_err;
+    unsigned heard;      /* power_record: when a song last played */
     int config_mutex[6]; /* one settings save at a time: MIPS glibc's zero-initialized mutex */
 } pw __attribute__((section(".scratch")));
 
@@ -363,14 +366,42 @@ static void state_poll(void) {
     if (pw.ended) return;
     unsigned ps = (unsigned)mclGetPlayStatus(), ow = (unsigned)mclGetOutputWay();
     unsigned pct = (unsigned)I(g_power_capacity, 0);
-    char s[sizeof pw.state];
+    if (pct > 100) pct = 100;
+    if (ps > 3) ps = 0;
+    if (ow > 2) ow = 0;
+    /* the line's own values in one number, so a pass with none changed writes no text */
+    unsigned key = 1u << 31 | (g_backlight_status != 0) | (pw.suspended != 0) << 1 |
+                   (g_usbdet_value != 0) << 2 | pct << 3 | ps << 10 | ow << 12;
+    if (key == pw.state) return;
+    pw.state = key;
+    char s[96];
     int n = snprintf(s, sizeof s, "screen:%s power:%s cable:%s battery:%u play:%s out:%s\n",
                      g_backlight_status ? "on" : "off", pw.suspended ? "suspending" : "running",
-                     g_usbdet_value ? "in" : "out", pct > 100 ? 100 : pct, play[ps < 4 ? ps : 0],
-                     out[ow < 3 ? ow : 0]);
-    if (!tk_strcmp(s, pw.state)) return;
+                     g_usbdet_value ? "in" : "out", pct, play[ps], out[ow]);
     blob_io(STATE_FILE, STATE_FILE ".tmp", s, (unsigned)n, 1); /* once a change: not each pass */
-    memcpy(pw.state, s, n + 1);
+}
+/* Test builds: Reports/power-log.txt, a line a clean end. An Auto Power Off, a Sleep Timer's and a pressed one all left
+ * nothing behind, so a Q2 that "just turned off" could not say which it was (Q2 Core 2.0.1). */
+static void power_record(void) {
+    if (!Q2CORE_LOGS || !card_mounted()) return;
+    static const char *const play[] = { "?", "stopped", "playing", "paused" };
+    unsigned ps = (unsigned)mclGetPlayStatus(), now = (unsigned)time_now_ms();
+    long t = time(0);
+    int tm[16];
+    char s[256];
+    localtime_r(&t, tm);
+    int n = snprintf(s, sizeof s,
+                     "%04d-%02d-%02d %02d:%02d:%02d Q2 Core %s: up %u s, %s, last played %u s ago, screen %s, battery %u%%, "
+                     "auto off %d, standby %d, sleep timer %d (%d s)\n",
+                     tm[5] + 1900, tm[4] + 1, tm[3], tm[2], tm[1], tm[0], Q2POD_VERSION, (unsigned)(now_ms() / 1000),
+                     play[ps < 4 ? ps : 0], pw.heard ? (now - pw.heard) / 1000 : 0, g_backlight_status ? "on" : "off",
+                     (unsigned)I(g_power_capacity, 0), g_savepower_mode, g_standbyflag, SLEEP_ON, SLEEP_SECS);
+    mkdir(FREEZE_DIR, 0755);
+    int fd = open(FREEZE_DIR "/power-log.txt", 0x80109, 0644); /* O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC */
+    if (fd < 0) return;
+    write(fd, s, (unsigned)n);
+    fsync(fd);
+    close(fd);
 }
 /* A clean end: power-off, Restart, a firmware update, Rockbox. Nothing to report at the next boot.
  */
@@ -381,6 +412,7 @@ void ringnav_clean_end(void) {
     if (pw.ended) return;
     pw.ended = 1;
     wdt_set(0);
+    power_record();
     durations_shutdown(1);
     mix_stop(1);
     unlink(STATE_FILE);
@@ -775,6 +807,39 @@ static void dev_open_poll(void) {
 static void dev_open_poll(void) {}
 #endif
 
+/* Auto Power Off counts idle time only. Stock's count (check_to_poweroption) stands still while
+ * music plays and goes on from there at the pause, and it runs with a cable in and through a
+ * library scan; Artwork's build held it off on its own page alone. Here each of them starts it
+ * again, so the time is the whole time since the last of them. A video, Wi-Fi Transfer, song
+ * lengths, Start Mix's listening, a playlist's pictures and an update's download do so themselves.
+ * Standby's own count is left as it is. */
+static void apo_poll(void) {
+    if (!g_savepower_mode && !Q2CORE_LOGS) return;
+    unsigned now = (unsigned)time_now_ms();
+    if (pw.apo_at && now - pw.apo_at < 1000) return;
+    pw.apo_at = now | 1;
+    if (mclGetPlayStatus() == 2) pw.heard = now | 1;
+    if (mclGetPlayStatus() == 2 || g_usbdet_value || library_scanning() || coverflow_preparing(0, 0))
+        reset_poweroptions_timer(0, 1, 0);
+}
+
+/* Auto Power Off is 10 minutes out of the box from 1.9.9 on (tools/build.py's default config). A Q2
+ * that comes from an older version has the old default, Off, in its config.ini: its first start of
+ * 1.9.9 takes 10 minutes too, once (Q2POD APOTEN). Another time or Standby picked stays, and so does
+ * an Off picked later: the mark is made whatever the setting was. The mark comes last, so a start
+ * cut short asks again. */
+static void apo_first(void) {
+    if (pw.apo_ten) return;
+    pw.apo_ten = 1;
+    if (config_value("Q2POD", "APOTEN", 2, 0)) return;
+    if (!g_savepower_mode && !g_standbyflag) {
+        g_savepower_mode = 4;
+        write_int_config(4, "SYSSET", "SAVEPOWERMODE");
+        reset_poweroptions_timer(0, 1, 0);
+    }
+    write_int_config(1, "Q2POD", "APOTEN");
+}
+
 /* Every UI loop pass (navigation.c's main loop): Power's settings, then each poll. */
 void wifi_chip_poll(void);
 void light_poll(void); /* theme_engine.c: a Light Mode half change inks every label again */
@@ -789,6 +854,7 @@ void power_poll(void) {
         g_carmode_state = 0;
         write_int_config(0, "SYSSET", "CARMODE");
     }
+    apo_first();
     light_poll();
     durations_poll();
     mix_poll();
@@ -796,6 +862,7 @@ void power_poll(void) {
     coverflow_tail();
     charge_poll();
     standby_poll();
+    apo_poll();
     logo_poll();
     ratings_copy_poll();
     favourites_poll();

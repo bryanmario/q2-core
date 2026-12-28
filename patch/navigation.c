@@ -215,9 +215,9 @@ extern int coverflow_wheel_live(void), coverflow_wheel_poll(int usable, int gate
     coverflow_wheel_on(void *w);
 extern int coverflow_turning(void), land_key(unsigned key), neo_wheel_turning(void), np_more_gliding(void);
 extern void coverflow_flip_skip(void);
-extern void np_fade_from(void *win), np_fade_to(void *win); /* np_fade.c */
+extern void np_fade_from(void *win), np_fade_to(void *win), *np_window(void); /* np_fade.c */
 extern int np_fade_skip(void *w, void *canvas), np_fade_skipped(void *w, void *canvas), np_fading(void),
-    np_fade_moving(void);
+    np_fade_moving(void), np_veiled(void *w);
 extern unsigned coverflow_scope(void *page);
 extern void coverflow_home_art(void *top);
 extern void coverflow_home_layout(void);
@@ -227,11 +227,12 @@ extern void coverflow_slant(void *w, void *canvas, unsigned paper), coverflow_sl
 extern int coverflow_home_back(void *top), coverflow_home_owns(void *w);
 extern void coverflow_home_top(void);
 extern void coverflow_home_row(void *surface, void *row, int id, int painting);
-extern void lockscreen_paint(void *w, void *canvas);
+extern void lockscreen_paint(void *w, void *canvas), lockscreen_under(void *w, void *canvas, int on);
 extern void coverflow_paint(void *w, void *canvas), photos_paint(void *w, void *canvas),
     photos_open(const char *root), books_paint(void *w, void *canvas), books_open(const char *root),
     video_poll(void);
 extern int books_key(void *top, unsigned key), video_on(void), books_video(const char *path);
+int mix_planning(void); /* mix.c */
 extern int un_hold(void *top);
 extern void xfade_row(void *label), wheel_row(void *label), resume_row(void *label),
     mono_row(void *label), swap_row(void *label), night_row(void *label);
@@ -2184,8 +2185,8 @@ static const char *empty_words(void) {
     return !tk_strcmp(name, "folder_page") || !tk_strcmp(name, "home_page") ? "Empty Folder" : "Song Not Found";
 }
 /* The toast (msginfo_dialog) and the update's dialog: stock's full-screen dialog, clear, its labels hidden and their
- * words on the message pill (neo_message). The serial's QR takes the box's colour on its own rect. */
-#define TOAST_RGBA 0xee2b2b2bu
+ * words on the message pill (neo_message). The serial's QR is on white, on its own rect: a code is read off white, and
+ * the page around it is dimmed (ringnav_ui_load), as under a song's menu (Q2 Core 2.0.0). */
 static void toast_paint(void *w, void *canvas) {
     if (!w || P(w, W_PARENT) != window_manager()) return;
     const char *name = widget_get_prop_str(w, "name", "");
@@ -2193,11 +2194,17 @@ static void toast_paint(void *w, void *canvas) {
     if (!qr && tk_strcmp(name, "msginfo_dialog") && tk_strcmp(name, "checkfw_dialog")) return;
     if (!widget_get_prop_int(w, "_toast", 0)) {
         widget_set_prop_int(w, "_toast", 1);
-        widget_set_prop_int(w, "style:normal:bg_color", qr ? (int)flip_if(ipod_light(), TOAST_RGBA) : 0);
+        widget_set_prop_int(w, "style:normal:bg_color", 0);
         widget_set_prop_int(w, "style:normal:border_color", 0);
-        if (qr) widget_set_prop_int(w, "style:normal:round_radius", 12);
     }
-    if (qr || !P(canvas, CANVAS_LCD)) return;
+    if (!P(canvas, CANVAS_LCD)) return;
+    if (qr) {
+        unsigned raw = ui_ink_raw(1); /* white in either half */
+        rect_t r = { 0, 0, I(w, W_W), I(w, W_H) };
+        fill_box(canvas, &r, 0xffffffffu, 12);
+        ui_ink_raw(raw);
+        return;
+    }
     char words[192] = "";
     for (unsigned i = 0, at = 0, n = widget_count_children(w); i < n; ++i) {
         void *c = widget_get_child(w, i);
@@ -2609,6 +2616,7 @@ int row_selected(void *w) { return w && w == st.sel_accent; }
 int ringnav_paint(void *w, void *canvas) {
     rowpics_done(w);
     if (np_fade_skipped(w, canvas)) return 0;
+    lockscreen_under(w, canvas, 0);
     if (st.pull_page && !pull_live()) pull_cancel();
     int result = search_del(w) ? 0 : stock_paint_trampoline(w, canvas);
     dither_paint(canvas);
@@ -3295,7 +3303,7 @@ void *pick_mark(void *item, int on) {
     return mark;
 }
 static void pick_open(const pick_t *p) {
-    if (pk.page || !(pk.page = page_open("core_pick", pick_closed, page_keyup))) return;
+    if (!page_free(pk.page, pick_closed) || !(pk.page = page_open("core_pick", pick_closed, page_keyup))) return;
     pk.p = p;
     int now = p->get(), rows = p->n, kind = p->lines ? 64 : 48, h = page_h(kind);
     for (const char *c = p->note; c && *c; ++c) rows += c == p->note || *c == '\n';
@@ -3308,6 +3316,7 @@ static void pick_open(const pick_t *p) {
         widget_move_resize(widget_get_child(item, 0), 68, 0, 236, h);
     }
     if (p->lines) neo_pitch(view, 58, 4, 2);
+    if (!p->lines && !p->note && !p->swatch) neo_pitch(view, 37, 2, 0); /* as stock's own pages: Screen Off Time's seven fit */
     if (p->note) { /* a last item with nothing to press */
         void *item = list_caption(view, p->note);
         widget_move_resize(item, 0, p->n * h, 375, (rows - p->n) * h);
@@ -3415,6 +3424,43 @@ static int autopower_open(void *ctx, void *event) {
     return 0;
 }
 
+/* Screen Off Time (Display): stock's page gives way to a picker with its six times and Never. Never is a key of our own,
+ * Q2POD SCREENNEVER, and SYSSET LIGHTTIME keeps the last time: firmware before 1.9.9 finds that one as ever. */
+static int screen_never __attribute__((section(".scratch"))); /* 0: not read yet, 1 off, 2 on */
+static int never_on(void) {
+    if (!screen_never) screen_never = 1 + config_value("Q2POD", "SCREENNEVER", 2, 0);
+    return screen_never == 2;
+}
+static int screen_off_get(void) { return never_on() ? 6 : (signed char)g_backlighttime_mode; }
+static void screen_off_set(int v) {
+    int never = v == 6;
+    if (never != never_on()) write_int_config(never, "Q2POD", "SCREENNEVER");
+    screen_never = 1 + never;
+    if (!never && v != (signed char)g_backlighttime_mode) config_lighttime(v);
+    reset_poweroptions_timer(0, 0, 1);
+}
+static int screen_off_pick(const void *info) {
+    static const char *const names[] = { "15s", "30s", "1min", "2min", "5min", "30min", "Never" };
+    static const pick_t p = { "Screen Off Time", 0, names, 7, screen_off_get, screen_off_set, 0, 0, 1, 0 };
+    (void)info;
+    pick_open(&p);
+    return 0;
+}
+int ringnav_lighttime(void *win, void *ctx) {
+    window_close(win); /* and the picker once it has gone, as Sleep Timer's */
+    timer_add(screen_off_pick, (void *)0, 0);
+    return STOP;
+}
+/* Never: the screen's countdown alone starts over each second, so Standby and Auto Power Off count as with any lit
+ * screen. The lock screen still goes dark by itself. */
+static void screen_never_poll(void) {
+    static unsigned at;
+    unsigned now = (unsigned)time_now_ms();
+    if (now - at < 1000) return;
+    at = now;
+    if (never_on() && g_backlight_status && !g_lockscreen_pageflag) reset_poweroptions_timer(0, 0, 1);
+}
+
 /* Playback Speed (Playback's row): stock's four speeds, kept per folder (playback.c
  * ringnav_speed). */
 int ringnav_speed(int mode);
@@ -3423,7 +3469,7 @@ static int speed_get(void) { return g_playspeed_mode < 4 ? g_playspeed_mode : 0;
 static void speed_set(int v) { ringnav_speed(v); }
 #define SPEED_ROW "_speed_row" /* Playback's */
 static void speed_show(void) {
-    void *label = widget_lookup(window_manager(), SPEED_ROW, 1);
+    void *label = named_row(SPEED_ROW);
     if (label) list_value(label, "Playback Speed", speed_names[speed_get()]);
 }
 static int speed_open(void *ctx, void *event) {
@@ -3467,7 +3513,7 @@ static int sleep_click(void *ctx, void *event) {
     return 0;
 }
 void sleep_pick(void) {
-    if (pk.page || !(pk.page = page_open("core_pick", pick_closed, page_keyup))) return;
+    if (!page_free(pk.page, pick_closed) || !(pk.page = page_open("core_pick", pick_closed, page_keyup))) return;
     int now = sleep_get(), off = now != 0, at = 0, rows = 9 + off, left = (SLEEP_SECS + 59) / 60;
     void *view = page_list(pk.page, pk.page, 0, "Sleep Timer", rows, 48);
     neo_pitch(view, 36, 4, 0);
@@ -3796,16 +3842,6 @@ int ringnav_btrows(void *win, void *ctx) {
             }
     return result;
 }
-/* A settings list's rows, stock's (in its table's order, each button named by its place there,
- * which its click looks up, so order is free) and then ours, restacked into order; any other count
- * is left as built. */
-static void reorder(void *view, const unsigned char *order, unsigned n) {
-    void *rows[32];
-    if (!view || n > sizeof rows / sizeof *rows || widget_count_children(view) != n) return;
-    for (unsigned i = 0; i < n; i++) rows[i] = widget_get_child(view, i);
-    for (unsigned i = 0; i < n; i++) widget_restack(rows[order[i]], i);
-}
-
 /* Everyday listening, what plays next, level, channels, then specialist output controls; the ring
  * puts Library & Folders one detent from the top. Stock's rows 0-10 (ringnav_audioset drops its
  * Volume and Album Display and Folder skip), then ours as built. */
@@ -3908,6 +3944,7 @@ static struct {
     void *mode, *line, *charge, *charge_line;
 } usb_rows __attribute__((section(".scratch"))); /* the page's rows while it is there */
 static int usb_forget(void *ctx, void *event) {
+    if (usb_rows.mode && window_of(usb_rows.mode) != ctx) return 0; /* a later page's */
     usb_rows.mode = usb_rows.line = usb_rows.charge = usb_rows.charge_line = (void *)0;
     return 0;
 }
@@ -3935,6 +3972,51 @@ static void usb_show(void) {
 }
 static void out_text(void *label) {
     list_value(label, "Output", (signed char)g_output_way ? "Line Out" : "Headphones");
+}
+/* One copy of a page at a time (Q2 Core 2.0.1). Return's hold opens Now Playing over any page, and its Playback Settings
+ * a second Playback over the first. Rows are found by name and pages of ours keep one state: the first copy took the
+ * second one's names and switches (Real Surround Sound's rows were empty, a switch did not move), and a list already
+ * open somewhere below did nothing at all. A second Now Playing left the first one empty as it closed.
+ * So as win opens, before anything on it is made, its older copy (the same part, PAGE_PART) closes unseen, and with it
+ * the settings pages opened from it, up to the next page below that is no setting. */
+void page_only(void *win, int part) {
+    void *wm = window_manager(), *old[16];
+    const char *name = win ? widget_get_prop_str(win, "name", "") : "";
+    static const char *const ends[] = { "home_page",       "playing_page",   "sysset_page", "artistinfo_page",
+                                        "coverflow_page",  "upnext_page",    "folder_page" };
+    int n = 0, in = 0, playing = !tk_strcmp(name, "playing_page");
+    for (unsigned i = 0, k = win ? widget_count_children(wm) : 0; i < k && n < 16; ++i) {
+        void *w = widget_get_child(wm, i);
+        if (w == win || tk_strcmp(widget_get_type(w), "window")) continue; /* dialogs and the top line are none */
+        const char *other = widget_get_prop_str(w, "name", "");
+        if (!tk_strcmp(other, name) && widget_get_prop_int(w, PAGE_PART, 0) == part) {
+            in = !playing;
+            old[n++] = w;
+            continue;
+        }
+        for (unsigned e = 0; e < sizeof ends / sizeof *ends; ++e)
+            if (!tk_strcmp(other, ends[e])) in = 0;
+        if (in) old[n++] = w;
+    }
+    while (n) window_manager_close_window_force(wm, old[--n]);
+}
+/* A page of ours that is open, but not in front (a dialog over it aside), closes for a new one: 1, or none was open. Its
+ * destroy comes a moment later, when the new one may have its state: so it is told now, and not again. */
+int page_free(void *page, int (*closed)(void *, void *)) {
+    if (!page) return 1;
+    void *wm = window_manager(), *front = 0;
+    for (unsigned i = widget_count_children(wm); i-- && !front;)
+        if (!tk_strcmp(widget_get_type(widget_get_child(wm, i)), "window")) front = widget_get_child(wm, i);
+    if (front == page) return 0;
+    widget_off_by_func(page, EVT_DESTROY, closed, page);
+    closed(page, 0);
+    window_manager_close_window_force(wm, page);
+    return 1;
+}
+void *named_row(const char *name) {
+    void *wm = window_manager(), *row = 0;
+    for (unsigned i = widget_count_children(wm); i-- && !row;) row = widget_lookup(widget_get_child(wm, i), name, 1);
+    return row;
 }
 static void *top_row(const char *name) {
     void *win = window_manager_get_top_window(window_manager());
@@ -4073,7 +4155,9 @@ int ringnav_audioset(void *win, void *ctx) {
     static const char *const lib_icon[] = { "playset_folderjump", "playset_folderjump" },
                              *const cover_icon[] = { "playset_covermode", "playset_covermode" },
                              *const tone_icon[] = { "system_keytone" };
-    int sub = playset_sub, result = stock_audioset_trampoline(win, ctx);
+    int sub = playset_sub;
+    page_only(win, sub);
+    int result = stock_audioset_trampoline(win, ctx);
     void *view = win ? widget_lookup(win, "scroll_view_playset", 1) : (void *)0;
     if (!view) return result;
     widget_set_prop_int(win, PAGE_PART, sub);
@@ -4191,7 +4275,7 @@ int ringnav_audioset(void *win, void *ctx) {
             usb_rows.charge = charge;
             usb_rows.charge_line = list_caption_after(view, charge, "Applies when using Computer Audio.");
             usb_show();
-            widget_on(win, EVT_DESTROY, usb_forget, 0);
+            widget_on(win, EVT_DESTROY, usb_forget, win);
         }
         return result;
     }
@@ -4213,6 +4297,7 @@ int ringnav_audioset(void *win, void *ctx) {
     void *speed = list_row(view, "playset_memplay", speed_open, 0);
     widget_set_name(speed, SPEED_ROW);
     speed_show();
+    setting_row(view, 7); /* Always-On Visualizers: Display's Keep Screen On until 1.9.9 */
     /* Playback: what plays, how it sounds and in what order; volume and output are Sound's */
     row_place(s[3], &at); /* Play Mode */
     row_place(row_item(room), &at); /* Real Surround Sound, its own page */
@@ -4227,7 +4312,9 @@ int ringnav_audioset(void *win, void *ctx) {
     row_place(row_item(speed), &at); /* Playback Speed */
     row_place(row_item(mem), &at); /* Memory Playback, ours (memplay_click) */
     row_place(row_item(resume), &at);
+    row_place(row_item(st.setting_label[7]), &at);
     list_caption_after(view, s[9], "Matches song volume (ReplayGain).");
+    list_caption_after(view, row_item(st.setting_label[7]), "Also applies to details and enlarged art.");
     list_caption_after(view, row_item(mem), "Resumes where you left off.");
     list_caption_after(view, row_item(ap), "Plays the artist's next album.");
     list_caption_after(view, row_item(apl), "Continues with other artists.");
@@ -4715,6 +4802,7 @@ static int np_gone(void *win, void *event) {
         np_more_gone();
         st.np_win = (void *)0;
         st.np_hash = 0;
+        st.np_stale = 0;
         st.np_pos = st.np_album = st.np_remain = st.np_slider = st.np_elapsed = st.np_cover =
             st.np_slide = st.np_lrc = st.np_title = (void *)0;
         st.scrub_moved = 0; /* the page is going: no seek */
@@ -4762,6 +4850,11 @@ int np_art_ready(void) {
     const char *file;
     return st.np_art && st.np_art == np_art(&file);
 }
+/* Another picture stands in for it (np_fade.c): the song's own is loaded once it is there, whichever it was. */
+void np_art_forget(void) { st.np_art = 0; }
+/* For np_fade.c: Now Playing's window; w is an artist's page, unseen on its way to Cover Flow (cf_veil). */
+void *np_window(void) { return st.np_win; }
+int np_veiled(void *w) { return w && w == st.art_cf_veil; }
 /* img_cover takes the player's file of np_art's key, if it has one. */
 static void np_art_load(unsigned key, const char *file) {
     st.np_art = key;
@@ -4799,14 +4892,33 @@ static unsigned np_shown(void) {
     const unsigned char *id3 = (const unsigned char *)g_play_id3_info;
     return np_track() ^ fnv(fnv(fnv(FNV_SEED, id3), id3 + ID3_TITLE), id3 + ID3_ARTIST);
 }
+/* The page's 250 ms timer's own update (NP_TICK in tools/build.py). With the screen off nothing it
+ * sets is painted (ringnav_wm_paint), so it rests, except with one of stock's one-shot flags up (a
+ * song change, a forced refresh, the cover thread's finish), which it takes as ever, or on a
+ * stream (types 0xf1 and 0xf2), whose page keeps more than the picture. np_stale has the first lit
+ * frame's np_update_poll run it before anything is painted: the time, bar, heart and lyric line on
+ * waking are that moment's. */
+static int streaming(void) { return (unsigned)mclGetPlayType() - 0xf1u <= 1; }
+int ringnav_np_tick(void *win, int force) {
+    if (!g_backlight_status && !force && !g_autochange_flag && !g_forcerefresh_flag &&
+        !g_playcover_finishflag && !streaming()) {
+        st.np_stale = 1;
+        return 0;
+    }
+    int ret = ((int (*)(void *, int))0x540a28)(win, force);
+    st.np_stale = 0;
+    return ret;
+}
 static void np_update_poll(void) {
-    if (!st.np_win || !g_backlight_status || st.scrub || st.settle_timer ||
-        window_manager_get_top_window(window_manager()) != st.np_win)
-        return;
-    unsigned key = np_shown();
-    if (key == st.np_seen) return;
+    if (!st.np_win || !g_backlight_status || st.scrub || st.settle_timer) return;
+    int front = window_manager_get_top_window(window_manager()) == st.np_win;
+    if (!front && !st.np_stale) return; /* rested under another window too, the volume's say */
+    unsigned key = front ? np_shown() : st.np_seen;
+    int changed = key != st.np_seen;
+    if (!changed && !st.np_stale) return;
     st.np_seen = key;
-    ((int (*)(void *, int))0x540a28)(st.np_win, 1);
+    ((int (*)(void *, int))0x540a28)(st.np_win, changed);
+    st.np_stale = 0;
 }
 
 static void np_art_wake(void) {
@@ -4843,6 +4955,7 @@ int ringnav_playing(void *win, void *ctx) {
         np_full(0); /* another Now Playing: the last one's lyrics back in their column */
     /* and their place: np_gone leaves a page this one replaces alone */
     st.lyric_held = 0;
+    page_only(win, 0); /* one song from an artist's page after another: Return goes back through the lists, not to this */
     if (st.greeted) np_fade_from(win); /* the page this one opens over fades into it (np_fade.c) */
     int result = stock_playing_trampoline(win, ctx);
     if (!win || result == STOP) {
@@ -4874,6 +4987,7 @@ int ringnav_playing(void *win, void *ctx) {
     np_more_build(win);
     st.np_hash = 0;
     st.np_seen = np_shown(); /* stock's init drew it */
+    st.np_stale = 0;
     const char *file;
     unsigned art = np_art(&file);
     np_art_load(art, file); /* not left to stock's init, which can show none or another song's */
@@ -5195,12 +5309,13 @@ void *ringnav_ui_load(const char *name, void *parent) {
     int np = name && !tk_strcmp(name, "playing_page");
     if (np) name = np_pages[np_layout()];
     void *root = stock_ui_load_trampoline(ui_redirect(name, path), parent);
-    /* the two small dialogs stock leaves dimming what's under them; its others clear it themselves
-     */
-    if (root && dialogs_painted() &&
-        (!tk_strcmp(widget_get_prop_str(root, "name", ""), "showsn_dialog") ||
-         !tk_strcmp(widget_get_prop_str(root, "name", ""), "checkfw_dialog")))
-        widget_set_prop_str(root, "highlight", "");
+    /* the two small dialogs stock leaves dimming what's under them; its others clear it themselves. The serial's QR
+     * dims it as a song's menu does. */
+    if (root && dialogs_painted()) {
+        const char *small = widget_get_prop_str(root, "name", "");
+        if (!tk_strcmp(small, "checkfw_dialog")) widget_set_prop_str(root, "highlight", "");
+        if (!tk_strcmp(small, "showsn_dialog")) widget_set_prop_str(root, "highlight", "default(alpha=128)");
+    }
     if (root && slider_page(root)) slider_open(root); /* every theme's: no knob; Classic's page */
     if (root && classic_pages()) {
         const char *loaded = widget_get_prop_str(root, "name", "");
@@ -5624,7 +5739,7 @@ int ringnav_paint_bg(void *w, void *canvas) {
         kb_paint_key(w, canvas);
     else if (search_del(w) == 1)
         search_x(w, canvas);
-    else if (!pressed_pill(w, canvas))
+    else if (!pressed_pill(w, canvas) && !neo_page_covers(w, canvas))
         result = stock_paint_bg_trampoline(w, canvas);
     wifi_paint(w, canvas);
     field_box_paint(w, canvas);
@@ -5639,6 +5754,7 @@ int ringnav_paint_bg(void *w, void *canvas) {
     if (w && w == st.rate_box)
         rate_panel_paint(w, canvas);
     coverflow_home_clip(w, canvas, 1);
+    lockscreen_under(w, canvas, 1);
     neo_thumb(w, canvas);
     if (!w || P(w, W_PARENT) != wm) return result;
     neo_page(w, canvas);
@@ -6156,7 +6272,7 @@ static void setting_text(int i) {
         return;
     }
     static const char *const toggles[] = { "Rounded Corners",       0,
-                                           "Keep Screen On",        "Centered Now Playing",
+                                           "Always-On Visualizers", "Centered Now Playing",
                                            "Click With Headphones", "Press Center to Seek",
                                            "Time in Title" };
     if (i == 5 || i >= 7) {
@@ -6561,22 +6677,18 @@ int ringnav_display(void *win, void *ctx) {
                                             "system_update", "playset_covermode" };
     static const char *const hold_icon[] = { "playset_folderjump" },
                              *const home_icon[] = { "system_display" };
-    static const unsigned char main_order[] = { 0, 1, 3, 2, 4, 5 };
-    int sub = display_sub, result = stock_display_trampoline(win, ctx);
+    int sub = display_sub;
+    page_only(win, sub);
+    int result = stock_display_trampoline(win, ctx);
     void *view = win ? widget_lookup(win, "scroll_view_display", 1) : (void *)0;
     if (!view) return result;
     widget_set_prop_int(win, PAGE_PART, sub);
     if (!sub) {
         widget_destroy(widget_get_child(view, 3)); /* Show Navigation Bar */
-        setting_row(view, 7);
         night_row(list_row(view, "display_backlight", xfade_open, (void *)3));
         pod_rows(win, "scroll_view_display", POD_COVERMODE, 1, cf_icons);
-        /* Lock Screen is stock's own row here again (Q2 Core 1.9.0) */
-        reorder(view, main_order, sizeof main_order);
         list_caption_after(view, row_item(st.pod_label[POD_COVERMODE]),
                            "Fills the screen after 10 seconds.");
-        list_caption_after(view, row_item(st.setting_label[7]),
-                           "Applies to lyrics and visualizers.");
         return result;
     }
     widget_destroy_children(view);
@@ -6699,6 +6811,7 @@ static const struct {
     { "eq equalizer bass treble", "EQ", "playset/equalizer_page", 0, 0 },
     { "playback gapless crossfade replaygain volume leveling loudness autoplay resume memory next folder speed non-oversampling nos filter", "Playback",
       "playset/playset_page", 0, 0 },
+    { "always-on visualizers visualizer screen awake", "Always-On Visualizers", "playset/playset_page", 0, 0 },
     { "real surround sound 3d room spatial", "Real Surround Sound", 0, playset_open, PS_SURROUND },
     { "sound audio volume gain balance mono swap output dsd headphones click beep key tone", "Sound", 0,
       playset_open, PS_SOUND },
@@ -6712,6 +6825,7 @@ static const struct {
     { "usb computer copy cable connect headphones dac charging", "USB", 0, playset_open, PS_USB },
     { "display brightness screen night shift", "Display",
       "systemset/display_page", 0, 0 },
+    { "screen off time never timeout keep on awake", "Screen Off Time", "systemset/lighttime_page", 0, 0 },
     { "lock lockscreen wallpaper background wake", "Lock Screen", "systemset/screensaver_page", 0,
       0 },
     { "network airplay dlna synclink transfer", "Network", "systemset/netservice_page", 0, 0 },
@@ -6728,7 +6842,7 @@ int setting_find(const char *word, int from) {
     unsigned n = (unsigned)strlen(word);
     if (n < 2) return -1;
     for (unsigned i = (unsigned)from; i < sizeof set_hits / sizeof *set_hits; ++i) {
-        char keys[128];
+        char keys[192];
         tk_snprintf(keys, sizeof keys, "%s %s", set_hits[i].keys, set_hits[i].label);
         for (const char *k = keys; *k;) {
             unsigned len = 0;
@@ -6822,6 +6936,7 @@ static void *set_into(void *view, unsigned *at, const char *icon, int (*click)(v
     return label;
 }
 int ringnav_systemset(void *win, void *ctx) {
+    page_only(win, 0);
     int result = stock_systemset_trampoline(win, ctx);
     void *view = win ? widget_lookup(win, "scroll_view_sysset", 1) : (void *)0;
     unsigned n = view ? widget_count_children(view) : 0, at = 0;
@@ -7722,7 +7837,9 @@ int compact_now_playing(void) {
         } else {
             static const int context[4] = { 0, 0, 0xff, 2 };
             st.np_origin = top;
+            np_fade_keep(); /* one already open, under Up Next or Cover Flow */
             navigator_switch_to_with_context("playing_page", context, 0);
+            np_fade_show(0);
         }
     }
     return 0;
@@ -8005,6 +8122,7 @@ static int artist_cf_open(const void *unused) {
     st.art_cf_list = (void *)0;
     if (veiled && top == veiled && !coverflow_artist(all)) { /* a message over the page counts as the page */
         deque_destroy(all);
+        np_fade_to(0); /* nothing to fade into: Now Playing's picture goes */
         rearm(&st.art_cf_timer, artist_none, 0);
         return 0;
     }
@@ -8014,6 +8132,7 @@ static int artist_cf_open(const void *unused) {
         deque_destroy(all);
     st.art_cf_veil = (void *)0;
     if (veiled) cf_veil(veiled, 0);
+    np_fade_show(0); /* Go to Album from Now Playing: its page fades into the covers */
     return 0;
 }
 /* Q2 Core 1.9.0: an artist whose songs all name another album artist (a collection's Various Artists) has no album of
@@ -8354,7 +8473,9 @@ int songs_unsorted(void *music) { return all_music(music, 3); }
 /* Return for the payload's own pages; each passes page_open its own close. */
 int page_keyup(void *ctx, void *event) {
     if (I(event, EVENT_KEY) != KEY_RETURN) return 0;
+    np_fade_keep(); /* Up Next over Now Playing: back into it (np_fade.c) */
     navigator_back();
+    np_fade_show(0);
     return STOP;
 }
 
@@ -9434,7 +9555,8 @@ static void bt_volume_poll(void) {
 
 /* main_loop_sleep_default paces the UI loop at 8 ms (125 Hz), screen on or off. With the backlight
  * off it first idles SCREEN_OFF_SLEEP_MS (DARK_IDLE_SLEEP_MS once nothing plays and the DAC is
- * off, unless Wake's second press may be coming); stock then finds its 8 ms gone, sleeps 0 and
+ * off, unless Wake's second press may be coming; DARK_PLAY_SLEEP_MS while a song is well under
+ * way, below); stock then finds its 8 ms gone, sleeps 0 and
  * keeps its own bookkeeping. A dark wheel turn keeps stock's pace, DARK_TURN_MS on from each tick
  * (tick_gate): an idling pass dispatched every tick it had slept through at once, so a dark turn
  * clicked in bursts and stepped the volume in jumps (#303). Every idle here is loop_wait
@@ -9453,7 +9575,30 @@ static void bt_volume_poll(void) {
  * leaves 5.3 s after the last key). */
 static volatile int dark_quiet; /* read by ringnav_dark_usleep on stock's threads */
 static int tone_dark;           /* this pass clicked with the screen off (ringnav_buzzer) */
+/* A turn of DARK_PLAY_SLEEP_MS would find a song that stopped or failed, a Bluetooth link that came
+ * (the headset's own, bt_backlinkstatus, too) or went, Bluetooth started up, a headset's own play
+ * or pause and a cast that started that much late. Stock's status
+ * sync runs 5 times a second while music plays (mclSyncPlayerStatus) and sleeps through here: it
+ * compares what those change with what the last pass had, and a difference ends the turn. All plain
+ * reads. The word is taken as the wait ends, before the pass acts on it, so a change meanwhile
+ * costs one pass more, never a missed one. */
+static volatile int dark_slow;
+static volatile unsigned dark_seen;
+static unsigned dark_word(void) {
+    const int v[] = { mclGetPlayStatus(),
+                      airplayGetFlag(),
+                      bt__recv_pageflag,
+                      bt_linkstatus | bt_backlinkstatus << 8,
+                      *(const volatile int *)bt_connectstatus,
+                      *(const volatile int *)bt_initstatus,
+                      *(const volatile int *)a2dp_eventstate };
+    return hash_bytes(FNV_SEED, (const unsigned char *)v, sizeof v);
+}
+static void dark_watch(void) {
+    if (dark_slow && dark_word() != dark_seen) loop_wake();
+}
 int ringnav_dark_usleep(unsigned us) {
+    dark_watch();
     return usleep(dark_quiet && us < DARK_POLL_US ? DARK_POLL_US : us);
 }
 /* The cover pollers feed only what is painted, so they slow down whenever the screen is off,
@@ -9489,6 +9634,7 @@ int ringnav_mainscheduling(void) {
     if (status == 2) player_playtime_and_length(&sec, &total);
     int dark_mid =
         !g_backlight_status && total > 0 && sec >= 2 && total - sec > MAINSCHEDULING_NEAR_S;
+    player_dark(dark_mid);
     unsigned now = (unsigned)time_now_ms(),
              gap = dark_quiet || dark_mid ? DARK_POLL_US / 1000 : MAINSCHEDULING_MS;
     if (total > 0 && total - sec <= 1) end = now | !now;
@@ -9522,6 +9668,38 @@ static void thumb_poll(void) {
     if (r & THUMB_CLICK) buzzeer_switch(1);
 }
 
+/* The song playing, no stream, is past its first 2 s and more than DARK_PLAY_NEAR_S from a known
+ * end. */
+static int far_in_track(void) {
+    int sec = -1, total = 0;
+    if (mclGetPlayStatus() == 2 && !streaming()) player_playtime_and_length(&sec, &total);
+    return total > 0 && sec >= 2 && total - sec > DARK_PLAY_NEAR_S;
+}
+/* What keeps the short turn on a dark song: a key held or not long ago, whatever a pass of ours or
+ * stock's moves on (Wi-Fi Transfer, DLNA's and SyncLink's phone, a library scan, Artwork,
+ * the hearts' copy, a mix being made, a line to open again after a skip), a sleep timer's end and
+ * the goodbye. */
+static int dark_busy(void) {
+    unsigned now = (unsigned)time_now_ms();
+    return loop_key || now - loop_woke_at < DARK_STILL_MS ||
+           (now - st.last_input < DARK_STILL_MS && st.last_input != st.touch_at) || g_dlnaflag ||
+           g_synclinkflag || (SLEEP_ON && SLEEP_SECS <= DARK_SLEEP_END_S) || wifi_transfer_on() ||
+           library_scanning() || coverflow_preparing(0, 0) || ratings_copying() || mix_planning() ||
+           soft_waiting() || goodbye_on();
+}
+/* Stock's once-a-second checks (on_wm_idle_status: the sleep timer, the battery, the jacks, the
+ * cable) go by the wall clock's second. A turn is this long and the pass's own work, so it would
+ * step over a second now and then and a sleep timer would end late: near a second's end the turn
+ * is cut to just past it, so each second has its pass. */
+static unsigned dark_play_ms(void) {
+    struct {
+        long s, ns;
+    } t = { 0, 0 };
+    clock_gettime(0, (void *)&t); /* CLOCK_REALTIME */
+    unsigned into = (unsigned)t.ns / 1000000;
+    return into < 900 ? DARK_PLAY_SLEEP_MS : 1020 - into;
+}
+
 int ringnav_sleep(void *loop) {
     stale_heal();
     quick_poll();
@@ -9536,6 +9714,7 @@ int ringnav_sleep(void *loop) {
     thumb_poll();
     lyric_poll();
     keep_lit_poll();
+    screen_never_poll();
     info_poll();
     settings_poll();
     cover_poll();
@@ -9547,15 +9726,21 @@ int ringnav_sleep(void *loop) {
     neo_np_poll();
     if (!g_backlight_status) {
         st.dark |= 1;
-        int quiet = I(g_dacoff_time, 0) < 0 && !media_playing() && !video_on() &&
-                    airplayGetFlag() != 2 && (signed char)bt__recv_pageflag != 2 &&
-                    time_now_ms() - st.wake_at >= WAKE_MS;
+        int calm = !video_on() && airplayGetFlag() != 2 && (signed char)bt__recv_pageflag != 2 &&
+                   time_now_ms() - st.wake_at >= WAKE_MS;
+        int quiet = calm && I(g_dacoff_time, 0) < 0 && !media_playing();
         dark_quiet = quiet;
-        if ((unsigned)time_now_ms() - st.tick_at >= DARK_TURN_MS)
-            loop_wait(
-                quiet && (time_now_ms() - st.last_input >= IDLE_MS || st.last_input == st.touch_at)
-                    ? DARK_IDLE_SLEEP_MS
-                    : SCREEN_OFF_SLEEP_MS);
+        if ((unsigned)time_now_ms() - st.tick_at >= DARK_TURN_MS) {
+            int still =
+                time_now_ms() - st.last_input >= IDLE_MS || st.last_input == st.touch_at;
+            int slow = calm && !quiet && far_in_track() && !dark_busy();
+            dark_slow = slow;
+            loop_wait(slow             ? dark_play_ms()
+                      : quiet && still ? DARK_IDLE_SLEEP_MS
+                                       : SCREEN_OFF_SLEEP_MS);
+            dark_slow = 0;
+        }
+        dark_seen = dark_word();
     } else if (st.dark) {
         dark_quiet = 0;
         wheel_guard_reset();
@@ -9565,7 +9750,7 @@ int ringnav_sleep(void *loop) {
         widget_invalidate_force(window_manager(), (void *)0);
     } else if (time_now_ms() - st.last_input >= IDLE_MS &&
                !window_manager_is_animating(window_manager()) && !np_animating() &&
-               !coverflow_turning() && !neo_wheel_turning() && !neo_gliding() && !np_more_gliding() && !np_fading() &&
+               !coverflow_turning() && !neo_wheel_turning() && !neo_gliding() && !np_more_gliding() && !np_fading() && !pane_fading() &&
                !goodbye_on())
         loop_wait(IDLE_SLEEP_MS);
     tone_dark = 0; /* after the polls: a click of theirs is this pass's too */
@@ -9781,6 +9966,8 @@ int ringnav_input(void *wm, void *e) {
     if (startup_held() || goodbye_on()) return 0;
     unsigned type = e ? (unsigned)I(e, EVENT_TYPE) : 0;
     unsigned key = e ? (unsigned)I(e, EVENT_KEY) : 0;
+    /* a press ends a page's fade; Return's repeats don't: its hold may have started one */
+    if (type == EVT_KEY_DOWN && (key != KEY_RETURN || (int)((unsigned)st.last_input - st.return_at) < 3)) np_fade_stop();
     if (video_on()) {
         if (e && I(e, EVENT_TYPE) == EVT_KEY_UP) video_key((unsigned)I(e, EVENT_KEY));
         return 0;
@@ -10010,7 +10197,12 @@ static int edit_single(const void *info) {
     if (hidden && !widget_get_visible(hidden)) /* the switch's off: only its row is showing */
         switch_click(0, 0);
     else if (!n) {
-        if (slider_page(top)) navigator_back();
+        /* Starting Volume, stock's own: Centre is its switch, as on Crossfade's page made of it (Q2 Core 2.0.1). It went
+         * back, so only a touch turned it on, and nothing said what off is. */
+        if (st.slider_win == top && st.slider_kind == SLIDER_BOOT && !xfade_page(top))
+            slider_switch_hit(top, 0);
+        else if (slider_page(top))
+            navigator_back();
     } else if (f < n - time_form(top))
         field_set(top, f + 1);
     else {

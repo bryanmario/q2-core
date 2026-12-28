@@ -274,6 +274,26 @@ def dsp_check(lib):
     reference = process(lib, b, tone)[10000:]
     fade = [1 - (1 - 10**(-6/20)) * min(i + 1, 960) / 960 for i in range(10000)]
     assert max(abs(x - r*f) for x, r, f in zip(after, reference, fade)) < 1e-6
+    # Another filter in a band's place starts from rest: a treble cut's memory in a new bass cut rang above full
+    # scale, even into silence. An adjusted one keeps its memory: from rest, a gain step dips the bass.
+    def swap(old, new, x, rate=48000):
+        """Peak error against both filters, always running, crossed over."""
+        d, e, f = DSP(), DSP(), DSP()
+        old, new = parse(lib, 'Filter: ON ' + old), parse(lib, 'Filter: ON ' + new)
+        old.automatic = new.automatic = 2
+        for engine, preset in ((d, old), (e, old), (f, new)): lib.peq_reset(C.byref(engine), rate, 1, C.byref(preset))
+        half = len(x)//2
+        process(lib, d, x[:half]); assert lib.peq_update(C.byref(d), C.byref(new))
+        got, ramp = process(lib, d, x[half:]), d.ramp_length
+        was, now = process(lib, e, x)[half:], process(lib, f, x)[half:]
+        return max(abs(g - u - (v - u)*min(1, (i + 1)/ramp)) for i, (g, u, v) in enumerate(zip(got, was, now)))
+    for rate in (44100, 48000, 96000, 384000):
+        high = [.25*math.cos(math.tau*8500*i/rate) for i in range(rate//10)] + [0.]*(rate//10)
+        assert swap('PK Fc 8500 Hz Gain -8 dB Q 3', 'PK Fc 50 Hz Gain -4 dB Q 2', high, rate) < .005  # 0.5 to 1 carried
+    low = [.5*math.sin(math.tau*45*i/48000) for i in range(40000)]
+    assert swap('HS Fc 10000 Hz Gain 6 dB Q 0.7', 'LS Fc 100 Hz Gain 6 dB Q 0.7', low) < .02     # 0.2 carried
+    assert swap('PK Fc 50 Hz Gain 6 dB Q 1.41', 'PK Fc 50 Hz Gain 6.5 dB Q 1.41', low) < .015    # 0.09 from rest
+    assert swap('LS Fc 155 Hz Gain 3 dB Q 0.707', 'LS Fc 155 Hz Gain 3.5 dB Q 0.707', low) < .001 # Simple's bass
     # A band switched off mid-play drains its carried memory before it is skipped, then passes x through.
     p = parse(lib, 'Filter: ON PK Fc 100 Hz Gain 6 dB Q 1'); p.automatic = 2  # 0 dB picked, as below
     lib.peq_reset(C.byref(a), 48000, 1, C.byref(p))
@@ -1486,6 +1506,7 @@ def eq3_editor_check(lib, ui, tmp):
 # so the file's ABI asserts hold; checked against the shared DSP driven directly.
 PLAYER = r"""
 #include <assert.h>
+#include <xmmintrin.h>
 #include "peq.h"
 int mp3_toc(const unsigned char *h, unsigned n, double t, double *frac, double *length);
 unsigned id3_txxx(const unsigned char *f, unsigned n, char *out, unsigned cap);
@@ -1494,7 +1515,9 @@ int peq_open(af_instance *af);
 char *peq_mpctx; /* the player's MPContext pointer; null: no codec to check */
 double peq_pts = -1; /* written_audio_pts: seconds decoded */
 int peq_next_flag;   /* the next and stop flags, up at a press's uninit */
+int peq_gapless = 1; /* stock's Gapless word */
 int peq_length;      /* {media-info}'s whole seconds */
+float peq_volume = 1; /* a software volume after the filter */
 static unsigned clock_reads;
 static long clock_skew; /* seconds added: a pause without waiting for one */
 int __real_clock_gettime(clockid_t clock, struct timespec *t);
@@ -1529,6 +1552,8 @@ static peq_preset active(double preamp, double gain) {
 }
 
 static int negotiate(af_instance *af, af_data *in) { return af->control(af, 0x10000100, in); }
+static int command_thread; /* gettid is getpid but there */
+int hci_id(int number) { return command_thread && number == 4222; }
 
 /* The visualizer's tap (demo creates the file before the player maps it). */
 static vis_tap *tap_view(void) {
@@ -1582,12 +1607,14 @@ static af_instance *track(af_instance *af, int rate) {
 }
 /* One stereo block: channel 0 a ramp from *n (the track's frame count), channel 1 level. Returns
  * the frames put out, into out. */
+static float scale = 1; /* a power of two that keeps a mix's frame numbers under its limiter */
 static unsigned block(af_instance *af, float *out, unsigned frames, unsigned *n, float level, int rate) {
-    for (unsigned i = 0; i < frames; ++i) out[2 * i] = (float)(*n + i), out[2 * i + 1] = level;
+    for (unsigned i = 0; i < frames; ++i) out[2 * i] = (*n + i) / scale, out[2 * i + 1] = level / scale;
     *n += frames;
     peq_pts = (double)*n / rate;
     af_data d = {out, (int)(frames * 8), rate, 2, 0x1d, 4};
     assert(af->play(af, &d) == &d && d.audio == out && d.len % 8 == 0);
+    for (int i = 0; i < d.len / 4; ++i) out[i] *= scale;
     return (unsigned)d.len / 8;
 }
 
@@ -1685,7 +1712,7 @@ static void crossfade_check(void) {
         af_data d1 = {buf, 1024 * 4, 48000, 1, 0x1d, 4};
         assert(b.play(&b, &d1) == &d1 && d1.len == 1024 * 4);
         for (unsigned i = 0; i < 1024 && m + i < 48000; ++i)
-            assert(fabsf(buf[i] - (out + m + i + 1.0f) / 2 * cosf((m + i + 0.5f) / 48000 * 1.5707963f)) < 1);
+            assert(fabsf(buf[i] * scale - (out + m + i + 1.0f) / 2 * cosf((m + i + 0.5f) / 48000 * 1.5707963f)) < 1);
     }
     b.uninit(&b);
     /* The flag clearing in the hold finishes it: in order, no jump, what is held mixed next. */
@@ -1778,6 +1805,116 @@ static void crossfade_check(void) {
     peq_pts = -1;
 }
 
+/* Songs Real Surround Sound can't take (peq_player.c sur_level). */
+static volatile int *int_view(const char *path, int value);
+static volatile int *plain_feel(int on) {
+    static volatile int *f;
+    if (!f) f = int_view(SURROUND_FILE, on);
+    *f = on;
+    return f;
+}
+static float plain_in(int i) { return 0.4f * sinf((float)i * 0.031f); } /* on every channel */
+static af_instance *plain_track(af_instance *af, int rate, int nch) {
+    memset(af, 0, sizeof *af);
+    assert(peq_open(af) == 1);
+    af_data in = { 0, 0, rate, nch, 0x1d, 4 };
+    assert(negotiate(af, &in) == 1);
+    return af;
+}
+static int plain_at; /* the frame the next block starts with */
+static unsigned plain_block(af_instance *af, float *x, unsigned frames, int rate, int nch) {
+    for (unsigned i = 0; i < frames * (unsigned)nch; ++i) x[i] = plain_in(plain_at + (int)i / nch);
+    plain_at += (int)frames;
+    af_data d = { x, (int)(frames * 4 * (unsigned)nch), rate, nch, 0x1d, 4 };
+    assert(af->play(af, &d) == &d);
+    return (unsigned)d.len / (4 * (unsigned)nch);
+}
+/* Mono, six channels, and stereo at rates with no room: off, the song bit for bit; on, all of it down by the room's
+ * 5.3 dB from its first sample, over a change of song too; turned on or off in the middle, 20 ms with no step bigger
+ * than the tone's own; and as loud as the same sound through the room, within half a dB. */
+static void surround_plain_check(void) {
+    static const int cases[][2] = { { 44100, 1 }, { 48000, 1 }, { 96000, 1 }, { 48000, 6 }, { 32000, 2 }, { 22050, 2 } };
+    static float x[6 * 1024];
+    af_instance a;
+    unlink(PEQ_ACTIVE);
+    xfade_view(0);
+    peq_length = 60, peq_pts = 10;
+    float level = powf(10, -5.3f / 20);
+    for (unsigned k = 0; k < sizeof cases / sizeof *cases; ++k) {
+        int rate = cases[k][0], nch = cases[k][1], wait = rate / 50;
+        volatile int *feel = plain_feel(0);
+        plain_track(&a, rate, nch), plain_at = 0;
+        for (int b = 0; b < 100; ++b) { /* off, on, off, a third of the way each */
+            *feel = b >= 33 && b < 66;
+            int from = plain_at, since = b < 33 ? 1 << 30 : (b < 66 ? b - 33 : b - 66) * 1024;
+            static float last;
+            plain_block(&a, x, 1024, rate, nch);
+            for (int i = 0; i < 1024; ++i) {
+                volatile float in = plain_in(from + i); /* a float's bits, not the x87's */
+                float out = x[i * nch];
+                for (int c = 1; c < nch; ++c) assert(x[i * nch + c] == out);
+                if (since + i > wait + 1) assert(*feel ? fabsf(out - in * level) < 2e-4f : out == in);
+                if (from + i) assert(fabsf(out - last) < 0.4f * 0.031f + 0.4f / (float)wait + 1e-4f);
+                last = out;
+            }
+        }
+        a.uninit(&a);
+        *feel = 1;
+        for (int song = 0; song < 2; ++song) { /* from the first sample, and the next song's */
+            plain_track(&a, rate, nch), plain_at = 0;
+            plain_block(&a, x, 1024, rate, nch);
+            for (int i = 0; i < 1024; ++i) assert(fabsf(x[i * nch] - plain_in(i) * level) < 2e-4f);
+            a.uninit(&a);
+        }
+        *feel = 0;
+    }
+    /* Noise in the middle of a stereo song through the room, against the same from a mono file. */
+    plain_feel(1);
+    for (int rate = 44100; rate <= 48000; rate += 3900) {
+        double sum[3] = { 0 };
+        for (int nch = 1; nch <= 2; ++nch) {
+            unsigned seed = 5;
+            double low = 0;
+            plain_track(&a, rate, nch);
+            for (int b = 0; b < 200; ++b) {
+                for (int i = 0; i < 1024; ++i) {
+                    seed = seed * 1664525 + 1013904223;
+                    low += 0.2 * ((double)(int)seed / 2147483648.0 * 0.5 - low); /* less treble, as music */
+                    for (int c = 0; c < nch; ++c) x[i * nch + c] = (float)low;
+                }
+                af_data d = { x, 1024 * 4 * nch, rate, nch, 0x1d, 4 };
+                assert(a.play(&a, &d) == &d);
+                for (int i = 0; b > 20 && i < 1024 * nch; ++i) sum[nch] += (double)x[i] * x[i] / nch;
+            }
+            peq_next_flag = 1, a.uninit(&a), peq_next_flag = 0;
+        }
+        assert(fabs(10 * log10(sum[1] / sum[2])) < 0.5);
+    }
+    /* A crossfade between two mono songs, on: the one with it off, brought down, all the way through the mix. */
+    static float y[2][8 * 48000];
+    unsigned got[2] = { 0 };
+    for (int on = 0; on < 2; ++on) {
+        plain_feel(on), xfade_view(1000);
+        for (int song = 0; song < 2; ++song) {
+            peq_length = song ? 60 : 4; /* the second far from its end, so it leaves no tail to the next run */
+            plain_track(&a, 48000, 1), plain_at = 0;
+            while (plain_at < 4 * 48000 - 1023) {
+                peq_pts = (plain_at + 960) / 48000.0;
+                unsigned n = plain_block(&a, x, 960, 48000, 1);
+                assert(got[on] + n <= 8 * 48000);
+                memcpy(y[on] + got[on], x, 4 * n), got[on] += n;
+                if (song && plain_at > 2 * 48000) break;
+            }
+            peq_next_flag = song, a.uninit(&a), peq_next_flag = 0;
+        }
+        xfade_view(0);
+    }
+    assert(got[0] == got[1] && got[0] > 4 * 48000 && got[0] < 6 * 48000 - 40000); /* 4 s and 2, a second of them mixed */
+    for (unsigned i = 0; i < got[0]; ++i) assert(fabsf(y[1][i] - y[0][i] * level) < 4e-4f);
+    plain_feel(0);
+    peq_length = 0, peq_pts = -1;
+}
+
 /* Mono Audio (peq_player.c play): demo's MONO_FILE, looked for once a second of audio; set, each
  * stereo frame is its channels' mean, live; cleared, the block plays exactly. */
 static void mono_check(void) {
@@ -1805,6 +1942,15 @@ static void mono_check(void) {
     k = block(&a, buf, 1024, &n, -1, 48000);
     for (unsigned i = 0; i < k; ++i) assert(buf[2 * i] == (float)(n - k + i) && buf[2 * i + 1] == -1);
     a.uninit(&a);
+    /* Mono Audio leaves the room out, so a mono song isn't brought down to it either */
+    volatile int *feel = plain_feel(1);
+    plain_track(&a, 48000, 1), plain_at = 0;
+    *f = 1;
+    plain_block(&a, buf, 1024, 48000, 1);
+    for (int i = 0; i < 1024; ++i) assert(fabsf(buf[i] - plain_in(i)) < 1e-7f);
+    *f = 0;
+    a.uninit(&a);
+    *feel = 0;
     unlink(MONO_FILE);
     unlink(SWAP_FILE);
     peq_pts = -1;
@@ -2055,6 +2201,473 @@ static void txxx_check(void) {
     assert(!id3_txxx((const unsigned char *)"\0AB", 3, out, 0) && !strcmp(out, "xyz"));
 }
 
+/* An int demo writes, as xfade_view's. */
+static volatile int *int_view(const char *path, int value) {
+    int fd = open(path, O_RDWR | O_CREAT, 0644);
+    assert(fd >= 0 && !ftruncate(fd, sizeof(int)));
+    volatile int *f = mmap(0, sizeof *f, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    assert(f != MAP_FAILED && !close(fd));
+    *f = value;
+    return f;
+}
+static void tone(af_instance *af, float *x, unsigned frames, unsigned *n, int rate) {
+    for (unsigned i = 0; i < frames; ++i, ++*n) x[2 * i] = 0.3f * sinf(*n * 0.05f), x[2 * i + 1] = 0.3f * sinf(*n * 0.071f);
+    af_data d = {x, (int)(frames * 8), rate, 2, 0x1d, 4};
+    assert(af->play(af, &d) == &d && d.len == (int)(frames * 8));
+}
+/* Bluetooth or USB volume leaving 100: stock adds its volume filter from the command thread and asks every
+ * filter its format again mid-song. The EQ's memory, the room and its echo go on as if nothing happened;
+ * the main thread's own negotiation, a new song's, still starts afresh. */
+static void volume_filter_check(void) {
+    static float x[2 * 1024], y[2 * 1024];
+    volatile int *feel = int_view(SURROUND_FILE, 1);
+    active(-3, 6);
+    peq_length = 60, peq_pts = 10;
+    af_instance a, b;
+    track(&a, 48000), track(&b, 48000);
+    unsigned n = 0, m = 0;
+    for (int i = 0; i < 80; ++i) tone(&a, x, 1024, &n, 48000);
+    for (int i = 0; i < 80; ++i) tone(&b, y, 1024, &m, 48000);
+    assert(!memcmp(x, y, sizeof x));
+    player_state *s = a.setup;
+    struct surround *room = s->sur.room;
+    assert(room);
+    command_thread = 1;
+    af_data in = {0, 0, 48000, 2, 0x1d, 4};
+    assert(negotiate(&a, &in) == 1 && s->sur.room == room && !s->fresh);
+    in = (af_data){0, 0, 48000, 2, 0x11, 2}; /* and what comes in as S16 is still asked for as floats */
+    assert(!negotiate(&a, &in) && in.format == 0x1d && in.bps == 4 && s->sur.room == room);
+    command_thread = 0;
+    for (int i = 0; i < 80; ++i) {
+        tone(&a, x, 1024, &n, 48000), tone(&b, y, 1024, &m, 48000);
+        assert(!memcmp(x, y, sizeof x)); /* bit for bit the song nobody touched the volume of */
+    }
+    in = (af_data){0, 0, 48000, 2, 0x1d, 4};
+    assert(negotiate(&a, &in) == 1 && !s->sur.room && s->fresh);
+    command_thread = 1; /* another format, whatever the thread, starts afresh too */
+    in.rate = 44100;
+    assert(negotiate(&b, &in) == 1 && ((player_state *)b.setup)->fresh && ((player_state *)b.setup)->dsp.rate == 44100);
+    command_thread = 0;
+    a.uninit(&a), b.uninit(&b);
+    *feel = 0;
+    unlink(PEQ_ACTIVE);
+    peq_length = 0, peq_pts = -1;
+}
+
+/* Real Surround Sound on in the middle of a song, at the top of a bass wave: the song is as it was for 5 ms, and the
+ * cut edge doesn't tick from the walls: in no ms after it is there more above 3 kHz than -75 dB. Off again at once
+ * nothing was touched, and a song that starts with it on has the room from its first frame. */
+static void surround_on_check(void) {
+    enum { MAX = 96000 };
+    static float in[2 * MAX], x[2 * MAX];
+    for (int rate = 44100; rate <= 96000; rate = rate == 44100 ? 96000 : 1 << 20) {
+        int from = rate / 4, ms = rate / 1000;
+        for (int i = 0; i < rate; ++i) in[2 * i] = in[2 * i + 1] = 0.5f * cosf((float)(i - from) * 6.2831853f * 100 / (float)rate);
+        for (int kind = 0; kind < 3; ++kind) { /* on; on for 2.5 ms; on from the start */
+            surround_dsp d = { .rate = rate, .started = kind < 2 };
+            memcpy(x, in, sizeof x);
+            for (int at = kind < 2 ? from : 0, n; at < rate; at += n) {
+                n = kind == 1 && at < from + rate / 400 ? rate / 400 : 700;
+                if (n > rate - at) n = rate - at;
+                int on = kind != 1 || at < from + rate / 400;
+                if (on || d.room) surround_run(&d, x + 2 * at, (unsigned)n, on);
+            }
+            assert(!d.unavailable && !d.room == (kind == 1));
+            free(d.room);
+            if (kind == 1) assert(!memcmp(x, in, sizeof x));
+            if (kind == 2) assert(memcmp(x, in, 8 * 64)); /* the ear's first sound */
+            if (kind) continue;
+            assert(!memcmp(x, in, 8 * (unsigned)(from + rate / 200)) && memcmp(x, in, sizeof x));
+            double k = exp(-6.2831853 * 3000 / rate), st[3][2] = { { 0 } }, sum = 0;
+            for (int i = 0; i < rate; ++i) {
+                double v = x[2 * i];
+                for (int j = 0; j < 3; ++j) {
+                    double o = k * (st[j][1] + v - st[j][0]);
+                    st[j][0] = v, st[j][1] = o, v = o;
+                }
+                sum += v * v;
+                if (i % ms == ms - 1) {
+                    assert(i < from - ms || sum / ms < 3e-8);
+                    sum = 0;
+                }
+            }
+        }
+    }
+}
+
+/* The room is 4 dB down (surround.c load), so its limiter rests on a full-scale tone: half of it in is half of it out. */
+static void surround_level_check(void) {
+    enum { N = 48000 };
+    static float x[2][2 * N];
+    for (int rate = 44100; rate <= 48000; rate += 3900) {
+        for (int half = 0; half < 2; ++half) {
+            surround_dsp d = { .rate = rate };
+            for (int i = 0; i < 2 * N; ++i) x[half][i] = (half ? 0.495f : 0.99f) * sinf((float)(i / 2) * 6.2831853f * 1000 / (float)rate);
+            for (int at = 0; at < N; at += 750, d.started = 1) surround_run(&d, x[half] + 2 * at, 750, 1);
+            free(d.room);
+        }
+        for (int i = 0; i < 2 * N; ++i) assert(x[0][i] == 2 * x[1][i] && fabsf(x[0][i]) < 1);
+    }
+}
+
+static unsigned play_block(af_instance *af, float *x, unsigned frames, double pts, int rate) {
+    peq_pts = pts;
+    af_data d = {x, (int)(frames * 8), rate, 2, 0x1d, 4};
+    assert(af->play(af, &d) == &d);
+    return (unsigned)d.len / 8;
+}
+/* Two loud songs mixed: their sum, 1.5 dB over full scale halfway, is eased under it, both sides alike,
+ * and nothing is left of it by the end of the mix. A software volume that makes room, and songs that
+ * fit, get exactly the plain mix. */
+static void mix_limit_check(void) {
+    static float buf[2 * 1024], plain[3][2 * 50000];
+    af_instance a;
+    unlink(PEQ_ACTIVE);
+    xfade_view(1000);
+    peq_length = 10;
+    for (int kind = 0; kind < 3; ++kind) {
+        float level = kind == 2 ? 0.4375f : 0.875f;
+        peq_volume = kind == 1 ? 0.5f : 1;
+        for (int second = 0; second < 2; ++second) {
+            track(&a, 48000);
+            for (unsigned n = 0; n < (second ? 49152u : 480000u); n += 1024) {
+                for (int i = 0; i < 1024; ++i) buf[2 * i] = level, buf[2 * i + 1] = -level / 2;
+                unsigned k = play_block(&a, buf, 1024, (n + 1024) / 48000.0, 48000);
+                for (unsigned i = 0; i < k; ++i) {
+                    float l = buf[2 * i];
+                    assert(buf[2 * i + 1] == -0.5f * l);
+                    if (!kind) assert(l <= 1);
+                    if (!kind && second && n + i == 24000) assert(l > 0.9999f);
+                    if (!second || n + i >= 48000) assert(l == level);
+                }
+                if (second) memcpy(plain[kind] + 2 * n, buf, sizeof buf);
+            }
+            a.uninit(&a);
+        }
+    }
+    assert(plain[1][2 * 24000] > 1.2f); /* what a half volume brings under stays as mixed */
+    for (int i = 0; i < 2 * 49152; ++i) assert(plain[1][i] == 2 * plain[2][i]);
+    peq_volume = 1;
+    xfade_view(0);
+    peq_length = 0, peq_pts = -1;
+}
+/* The EQ's limiter: a boosted tone stays under full scale with its shape and both sides' ratio, however the
+ * blocks are cut; one that fits, or that the volume after the EQ brings under, plays as filtered; with the EQ
+ * off what is over full scale is left alone, a song after a skip starts with no cut left from the last. */
+static void eq_limit_check(void) {
+    enum { N = 44100 };
+    static float in[2 * N], got[2][2 * N];
+    static peq_dsp ref;
+    af_instance a;
+    for (int i = 0; i < N; ++i) in[2 * i] = 0.9f * sinf(i * 6.2831853f * 1000 / 44100), in[2 * i + 1] = in[2 * i] / 2;
+    peq_preset p = active(0, 6);
+    for (int cut = 0; cut < 2; ++cut) {
+        memcpy(got[cut], in, sizeof in);
+        track(&a, 44100);
+        for (int at = 0, n; at < N; at += n) {
+            n = cut ? 1 + at % 777 : 1024;
+            if (n > N - at) n = N - at;
+            assert(play_block(&a, got[cut] + 2 * at, (unsigned)n, -1, 44100) == (unsigned)n);
+        }
+        a.uninit(&a); /* mid-cut: the second time around starts with none */
+    }
+    assert(!memcmp(got[0], got[1], sizeof got[0]));
+    double sum = 0, peak = 0;
+    for (int i = 0; i < N; ++i) {
+        assert(fabsf(got[0][2 * i]) <= 1 && fabsf(got[0][2 * i + 1] * 2 - got[0][2 * i]) < 1e-5f);
+        if (i >= N / 2) sum += got[0][2 * i] * (double)got[0][2 * i], peak = fmax(peak, fabsf(got[0][2 * i]));
+    }
+    assert(peak > 0.99 && fabs(sqrt(sum / (N - N / 2)) / peak - 0.7071) < 0.01); /* a sine still: a cut off one is 0.83 */
+    for (int kind = 0; kind < 3; ++kind) { /* fits; brought under by the volume; the EQ off */
+        if (kind == 2) unlink(PEQ_ACTIVE);
+        track(&a, 44100);
+        peq_volume = kind == 1 ? 0.5f : 1;
+        peq_reset(&ref, 44100, 2, &p);
+        for (int at = 0; at + 1024 <= N; at += 1024) {
+            float x[2048], y[2048];
+            for (int i = 0; i < 2048; ++i) x[i] = y[i] = in[2 * at + i] * (kind == 0 ? 0.5f : kind == 1 ? 1.0f : 1.5f);
+            play_block(&a, x, 1024, -1, 44100);
+            if (kind < 2) peq_process(&ref, y, 1024);
+            assert(!memcmp(x, y, sizeof x));
+        }
+        a.uninit(&a);
+    }
+    peq_volume = 1;
+    /* More channels than two are folded down after the EQ, which may bring them under: as filtered, whatever
+     * they reach, in a mix too. */
+    p = active(0, 6);
+    peq_reset(&ref, 48000, 6, &p);
+    memset(&a, 0, sizeof a);
+    assert(peq_open(&a) == 1);
+    assert(negotiate(&a, &(af_data){0, 0, 48000, 6, 0x1d, 4}) == 1);
+    double wide = 0;
+    for (int at = 0; at < 40; ++at) {
+        float x[6 * 256], y[6 * 256];
+        for (int i = 0; i < 6 * 256; ++i) x[i] = y[i] = in[2 * (at * 256 + i / 6)];
+        af_data d = {x, sizeof x, 48000, 6, 0x1d, 4};
+        assert(a.play(&a, &d) == &d);
+        peq_process(&ref, y, 256);
+        assert(!memcmp(x, y, sizeof x));
+        for (int i = 0; i < 6 * 256; ++i) wide = fmax(wide, fabsf(x[i]));
+    }
+    assert(wide > 1.5);
+    a.uninit(&a);
+    /* Real Surround Sound's own limiter is the last word while it plays: an EQ on, its output isn't touched. */
+    p = active(0, 6);
+    volatile int *feel = int_view(SURROUND_FILE, 1);
+    static surround_dsp room;
+    room.rate = 44100;
+    peq_reset(&ref, 44100, 2, &p);
+    track(&a, 44100);
+    for (int i = 0; i < 100; ++i) play_block(&a, (float[2048]){0}, 1024, -1, 44100); /* found within a second */
+    a.uninit(&a);
+    track(&a, 44100);
+    double loud = 0;
+    for (int at = 0; at + 1024 <= N; at += 1024) {
+        float x[2048], y[2048];
+        for (int i = 0; i < 2048; ++i) x[i] = y[i] = in[2 * at + i];
+        play_block(&a, x, 1024, -1, 44100);
+        peq_process(&ref, y, 1024), surround_run(&room, y, 1024, 1), room.started = 1;
+        assert(!memcmp(x, y, sizeof x));
+        for (int i = 0; i < 2048; ++i) loud = fmax(loud, fabsf(x[i]));
+    }
+    assert(loud > 0.7);
+    a.uninit(&a);
+    free(room.room);
+    *feel = 0;
+    unlink(PEQ_ACTIVE);
+}
+
+/* Real Surround Sound's finish line, on what surround_run plays. x: frames stereo, in place, read chunk at a time. */
+static void room_run(float *x, int frames, int rate, int chunk) {
+    surround_dsp d = { .rate = rate };
+    for (int at = 0; at < frames; at += chunk, d.started = 1)
+        surround_run(&d, x + 2 * at, (unsigned)(frames - at < chunk ? frames - at : chunk), 1);
+    assert(d.room && !d.unavailable);
+    free(d.room);
+}
+static double power(const float *x, int from, int to, int ch) {
+    double sum = 0;
+    for (int i = from; i < to; ++i) sum += (double)x[2 * i + ch] * x[2 * i + ch];
+    return sum;
+}
+static double db(double ratio) { return 10 * log10(ratio); }
+/* How long the right ear's sound comes after the left's from lo to hi Hz, s: the phase between them, by their level. */
+static double ear_lag(const float *x, int n, int rate, double lo, double hi) {
+    double sum = 0, weight = 0;
+    for (double f = lo; f <= hi; f += 5) {
+        double lr = 0, li = 0, rr = 0, ri = 0, w = 6.283185307179586 * f / rate;
+        for (int i = 0; i < n; ++i) {
+            double c = cos(w * i), s = sin(w * i);
+            lr += x[2 * i] * c, li -= x[2 * i] * s, rr += x[2 * i + 1] * c, ri -= x[2 * i + 1] * s;
+        }
+        double re = rr * lr + ri * li, im = ri * lr - rr * li, size = sqrt(re * re + im * im); /* right times left's conjugate */
+        sum += -atan2(im, re) / (6.283185307179586 * f) * size, weight += size;
+    }
+    return sum / weight;
+}
+/* The room (tools/surround_room.py): a click in the middle reaches the two ears alike, at first, as a whole and in the
+ * bass's timing; one on the left is the mirror of one on the right; it is 5.25 dB under the song; it ends, faded, at
+ * 8192 frames. The recording fails the timing (0.1 ms) and the far ear (2 dB). */
+static void surround_room_check(void) {
+    enum { N = 16384, END = 8192 };
+    static float c[2 * N], l[2 * N], r[2 * N];
+    for (int rate = 44100; rate <= 48000; rate += 3900) {
+        memset(c, 0, sizeof c), memset(l, 0, sizeof l), memset(r, 0, sizeof r);
+        c[0] = c[1] = l[0] = r[1] = 0.5f;
+        room_run(c, N, rate, 700), room_run(l, N, rate, 700), room_run(r, N, rate, 700);
+        int first = 3 * rate / 1000;
+        assert(fabs(db(power(c, 0, first, 0) / power(c, 0, first, 1))) < 0.25);
+        assert(fabs(db(power(c, 0, N, 0) / power(c, 0, N, 1))) < 0.1);
+        assert(fabs(ear_lag(c, END, rate, 100, 500)) < 20e-6 && fabs(ear_lag(c, END, rate, 500, 1500)) < 20e-6);
+        assert(fabs(db(power(l, 0, first, 0) / power(r, 0, first, 1))) < 0.25); /* the near ears */
+        assert(fabs(db(power(l, 0, first, 1) / power(r, 0, first, 0))) < 1);    /* the far ears */
+        assert(fabs(db(power(l, 0, 10 * rate / 1000, 1) / power(r, 0, 10 * rate / 1000, 0))) < 1);
+        double level = db((power(c, 0, N, 0) + power(c, 0, N, 1)) / 2 / 0.25); /* a click's: -4.9 dB at 44.1 kHz, -5.3 at 48, whose top */
+        assert(level > -5.5 && level < -4.7);                                  /* 2 kHz the recording has less in; a tone's is below */
+        assert(power(c, END - 64, END, 0) + power(c, END - 64, END, 1) < 1e-9); /* 80 dB under the click's whole echo */
+        for (int i = 2 * END; i < 2 * N; ++i) { /* the transforms' rounding, then nothing once its blocks have passed */
+            float top = i < 2 * (END + 2 * 2048) ? 1e-6f : 0;
+            assert(fabsf(c[i]) <= top && fabsf(l[i]) <= top && fabsf(r[i]) <= top);
+        }
+        /* One steady note in the middle, where a click's bands show nothing. 287 Hz: a timing correction that followed
+         * the recording's dip there dug a hole in the right ear (12 dB between the ears; 0.9 now, as the recording).
+         * 43 and 44 Hz: the recording cut short left the left ear 11 dB down there, which the shared bass ended. */
+        static const int notes[] = { 287, 43, 44, 55, 82 };
+        static float t[2 * 3 * 48000];
+        for (unsigned k = 0; k < sizeof notes / sizeof *notes; ++k) {
+            int n = 3 * rate;
+            for (int i = 0; i < n; ++i) t[2 * i] = t[2 * i + 1] = (float)(0.25 * sin(i * 6.283185307179586 * notes[k] / rate));
+            room_run(t, n, rate, 1024);
+            assert(fabs(db(power(t, n - 2 * rate, n, 0) / power(t, n - 2 * rate, n, 1))) < (notes[k] > 100 ? 3 : 1));
+        }
+    }
+}
+/* Every rate the player gives it: the same 1 kHz at each ear, as loud as at 44.1 and 48 kHz, whatever the size of the
+ * reads, and never over full scale. */
+static void surround_rates_check(void) {
+    static const int rates[] = { 44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000 };
+    static float x[2 * 192000], y[2 * 192000];
+    double base[2] = { 0 }, other[2] = { 0 };
+    for (unsigned k = 0; k < sizeof rates / sizeof *rates; ++k) {
+        int rate = rates[k], n = rate / 2;
+        for (int i = 0; i < n; ++i) { /* a quarter as loud on the right: sides crossed anywhere would show */
+            x[2 * i] = y[2 * i] = (float)(0.25 * sin(i * 6.283185307179586 * 1000 / rate));
+            x[2 * i + 1] = y[2 * i + 1] = 0.25f * x[2 * i];
+        }
+        room_run(x, n, rate, rate / 100), room_run(y, n, rate, 1023);
+        for (int i = 0; i < 2 * n; ++i) assert(fabsf(x[i] - y[i]) < 1e-5f && fabsf(x[i]) < 1);
+        double left = power(x, n / 2, n, 0) / (n / 2), right = power(x, n / 2, n, 1) / (n / 2);
+        if (k < 2) base[k] = left, other[k] = right; /* one tone finds the room's own ripple at each ear: not compared */
+        assert(fabs(db(left / base[k % 2])) < 0.02 && fabs(db(right / other[k % 2])) < 0.02);
+        assert(fabs(db(base[k % 2] / base[0])) < 0.1 && fabs(db(other[k % 2] / other[0])) < 0.1);
+    }
+}
+/* A song's end with an EQ on: what the EQ leaves, far under any sound, and the room gives true silence once its echo is
+ * over, with no number on the way too small for a float (surround.c clean). */
+static void surround_silence_check(void) {
+    enum { N = 132300 };
+    static float x[2 * N];
+    /* a rate and a size of read: 882 at 88.2 kHz leaves the half-band filters a part group, whose padding once went round */
+    static const int cases[][2] = { { 44100, 1024 }, { 96000, 1024 }, { 88200, 882 }, { 48000, 441 }, { 352800, 1023 } };
+    for (unsigned k = 0; k < sizeof cases / sizeof *cases; ++k) {
+        unsigned seed = 7;
+        for (int i = 0; i < 2 * N; ++i) {
+            seed = seed * 1664525 + 1013904223;
+            x[i] = i < N ? (float)((int)seed >> 16) / 65536 : (i & 1 ? 3e-27f : -2e-30f);
+        }
+        /* the vector unit's own word: 0x10 a result too small for a float, 0x02 one read (glibc's fetestexcept leaves that one out) */
+        _mm_setcsr(_mm_getcsr() & ~0x3fu);
+        room_run(x, N, cases[k][0], cases[k][1]);
+        assert(!(_mm_getcsr() & 0x12));
+        for (int i = N + 2 * (cases[k][0] / 4); i < 2 * N; ++i) assert(!x[i]); /* a quarter second on: the echo is over */
+    }
+}
+/* A seek or a new song while the room fades out (surround.c run): the song as it is, at once, and the room gone. */
+static void surround_off_check(void) {
+    enum { N = 4096 };
+    static float in[2 * N], x[2 * N];
+    for (int rate = 44100; rate <= 96000; rate += 51900) {
+        for (int i = 0; i < 2 * N; ++i) in[i] = x[i] = 0.3f * sinf((float)(i / 2) * 0.05f);
+        surround_dsp d = { .rate = rate };
+        surround_run(&d, x, 2048, 1), d.started = 1;
+        surround_run(&d, x + 2 * 2048, 256, 0);
+        assert(d.room && memcmp(x + 2 * 2048, in + 2 * 2048, 8 * 256)); /* fading out */
+        d.started = 0;
+        surround_run(&d, x + 2 * 2304, 512, 0);
+        assert(!d.room && !memcmp(x + 2 * 2304, in + 2 * 2304, 8 * 512));
+    }
+}
+/* Switched off in the middle of a song: 20 ms to the song as it is with no tick on the way (nothing above 3 kHz over
+ * -75 dB in any ms, as surround_on_check's), then the song bit for bit and the room freed. */
+static void surround_switch_off_check(void) {
+    enum { MAX = 96000 };
+    static float in[2 * MAX], x[2 * MAX];
+    for (int rate = 44100; rate <= 96000; rate += 51900) {
+        int ms = rate / 1000, from = 0;
+        for (int i = 0; i < rate; ++i) in[2 * i] = in[2 * i + 1] = 0.5f * cosf((float)i * 6.2831853f * 100 / (float)rate);
+        memcpy(x, in, 8 * (unsigned)rate);
+        surround_dsp d = { .rate = rate };
+        for (int at = 0, n; at < rate; at += n, d.started = 1) {
+            n = rate - at < 700 ? rate - at : 700;
+            int on = at < rate / 2;
+            if (!on && !from) from = at;
+            if (on || d.room) surround_run(&d, x + 2 * at, (unsigned)n, on);
+        }
+        assert(!d.room && memcmp(x + 2 * (from - 700), in + 2 * (from - 700), 8 * 700));
+        assert(!memcmp(x + 2 * (from + rate / 50), in + 2 * (from + rate / 50), 8 * (unsigned)(rate - from - rate / 50)));
+        double k = exp(-6.2831853 * 3000 / rate), st[3][2] = { { 0 } }, sum = 0;
+        for (int i = 0; i < rate; ++i) {
+            double v = x[2 * i];
+            for (int j = 0; j < 3; ++j) {
+                double o = k * (st[j][1] + v - st[j][0]);
+                st[j][0] = v, st[j][1] = o, v = o;
+            }
+            sum += v * v;
+            if (i % ms == ms - 1) {
+                assert(i < from - 20 * ms || sum / ms < 3e-8);
+                sum = 0;
+            }
+        }
+    }
+}
+/* The loudest a song can be, both sides at full scale and unlike: the room's limiter keeps every sample within it,
+ * and has had work to do. */
+static void surround_loud_check(void) {
+    enum { N = 96000 };
+    static float x[2 * N];
+    for (int rate = 44100; rate <= 96000; rate += 51900) {
+        unsigned seed = 3;
+        float held[2] = { 1, -1 };
+        for (int i = 0; i < 2 * N; ++i) { /* a full-scale square of changing length a side */
+            seed = seed * 1664525 + 1013904223;
+            if (!(seed >> 26)) held[i & 1] = -held[i & 1];
+            x[i] = held[i & 1];
+        }
+        room_run(x, N, rate, 1152);
+        float top = 0;
+        for (int i = 0; i < 2 * N; ++i) {
+            assert(fabsf(x[i]) <= 1);
+            if (fabsf(x[i]) > top) top = fabsf(x[i]);
+        }
+        assert(top > 0.99f);
+    }
+}
+/* A change of song with the room on (peq_player.c sur_leave): its echo goes on over a join, a file that ended by itself
+ * with Gapless on. After Gapless off's silence, or a press, the next song starts in a room at rest: true silence in is
+ * true silence out. Returns the top of the next song's first block of silence. */
+static double next_song(int gapless, int pressed) {
+    static float x[2 * 1024];
+    af_instance a, b;
+    unsigned n = 0;
+    track(&a, 48000);
+    for (int i = 0; i < 60; ++i) tone(&a, x, 1024, &n, 48000);
+    peq_gapless = gapless, peq_next_flag = pressed; /* the first what ao_init finds between the two: the output stays open */
+    a.uninit(&a);
+    peq_next_flag = 0;
+    track(&b, 48000);
+    memset(x, 0, sizeof x);
+    af_data d = { x, sizeof x, 48000, 2, 0x1d, 4 };
+    assert(b.play(&b, &d) == &d);
+    peq_gapless = 1;
+    double top = 0;
+    for (int i = 0; i < 2 * 1024; ++i) top = fmax(top, fabsf(x[i]));
+    peq_next_flag = 1; /* and this one leaves nothing */
+    b.uninit(&b);
+    peq_next_flag = 0;
+    return top;
+}
+static void surround_change_check(void) {
+    volatile int *feel = int_view(SURROUND_FILE, 1);
+    unlink(PEQ_ACTIVE);
+    peq_length = 1, peq_pts = 0.5; /* each song played to its end */
+    assert(next_song(1, 0) > 0.01);
+    assert(!next_song(0, 0));
+    assert(!next_song(1, 1));
+    assert(next_song(1, 0) > 0.01);
+    /* A seek (peq_player.c play): the place in the song jumps, and the room starts at rest. Without one its echo goes on. */
+    static float x[2 * 1024];
+    af_instance a;
+    unsigned n = 0;
+    af_data d = { x, sizeof x, 48000, 2, 0x1d, 4 };
+    peq_length = 60, peq_pts = 10;
+    track(&a, 48000);
+    for (int jump = 0; jump < 2; ++jump) {
+        for (int i = 0; i < 20; ++i) tone(&a, x, 1024, &n, 48000);
+        if (jump) peq_pts = 40;
+        memset(x, 0, sizeof x);
+        assert(a.play(&a, &d) == &d);
+        double top = 0;
+        for (int i = 0; i < 2 * 1024; ++i) top = fmax(top, fabsf(x[i]));
+        assert(jump ? !top : top > 0.01);
+    }
+    peq_next_flag = 1;
+    a.uninit(&a);
+    peq_next_flag = 0;
+    *feel = 0;
+    peq_length = 0, peq_pts = -1;
+}
+
 int main(void) {
     af_instance af;
     tap_wait_check();
@@ -2227,11 +2840,26 @@ int main(void) {
 
     af.uninit(&af);
     assert(!af.data && !af.setup);
+    scale = 0x1p24f;
     crossfade_check();
     midmix_check();
+    scale = 1;
+    mix_limit_check();
+    eq_limit_check();
+    surround_on_check();
+    surround_level_check();
+    surround_room_check();
+    surround_rates_check();
+    surround_silence_check();
+    surround_off_check();
+    surround_switch_off_check();
+    surround_loud_check();
+    surround_change_check();
+    surround_plain_check();
     mono_check();
     cast_check();
     carry_check();
+    volume_filter_check();
 
     /* Exact VBR seeking: a 44.1 kHz stereo MPEG-1 Layer III Xing frame, 3600 s long, whose table
      * puts the first half of the time in the first quarter of the bytes. */
@@ -2274,12 +2902,14 @@ def player_check(tmp):
     (root/'tmp').mkdir()
     (tmp/'player_test.c').write_text(PLAYER)
     binary = tmp/'player_test'
-    sources = [ROOT/'patch/peq_player.c', ROOT/'patch/peq.c', tmp/'player_test.c']
-    subprocess.run(['cc', '-m32', '-DPEQ_HOST', f'-DPEQ_ROOT="{root}"', '-Dcalloc=test_calloc',
-                    '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-I', str(ROOT/'patch'),
+    (root/'etc').mkdir()
+    for wav in ('surround-44100.wav', 'surround-48000.wav'): (root/'etc'/wav).symlink_to(ROOT/'assets/surround'/wav)
+    sources = [ROOT/'patch/peq_player.c', ROOT/'patch/peq.c', ROOT/'patch/surround.c', tmp/'player_test.c']
+    subprocess.run(['cc', '-m32', '-msse2', '-DPEQ_HOST', f'-DPEQ_ROOT="{root}"', '-Dcalloc=test_calloc',
+                    '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Wno-unused-function', '-Wno-psabi', '-I', str(ROOT/'patch'),
                     *map(str, sources), '-Wl,--wrap=clock_gettime', '-Wl,--wrap=free', '-lm', '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True)
-    print('PEQ player: negotiation, pass-through, the visualizer tap and its wait, live updates, track changes, carried filter memory, cleanup, crossfade and its mid-mix stop, wait and rate change, mono, the Xing seek table and TXXX bodies passed.')
+    print('PEQ player: negotiation, pass-through, the visualizer tap and its wait, live updates, track changes, carried filter memory, cleanup, crossfade and its mid-mix stop, wait and rate change, peaks over full scale, Real Surround Sound turned on mid-song, and off, the balance, length and level of its room, every rate, silence after a song, full scale, the room across a change of song and a seek, the level of songs it cannot take, a volume change mid-song, mono, the Xing seek table and TXXX bodies passed.')
 
 def visualizer_check(tmp):
     """The visualizer's analysis (patch/visualizer.c vis_bands): a sine lands in its band at full scale."""
@@ -3683,9 +4313,13 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--captures', type=pathlib.Path, help="also draw 3EQ's page in both iPod themes as PNGs here")
     ap.add_argument('--font', type=pathlib.Path, help='the stock font for the captures (a build directory\'s default.ttf)')
+    ap.add_argument('--audio', action='store_true', help='only what the player plays: the PEQ parser and DSP, 3EQ and the player')
     args = ap.parse_args()
     with tempfile.TemporaryDirectory(prefix='q2-peq-check-') as directory:
         tmp = pathlib.Path(directory); lib = library(tmp)
+        if args.audio:
+            parser_check(lib, tmp), dsp_check(lib), eq3_check(lib, tmp), player_check(tmp)
+            sys.exit()
         parser_check(lib, tmp)
         dsp_check(lib)
         eq3_check(lib, tmp)

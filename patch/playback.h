@@ -7,6 +7,8 @@ int playback_groups(void *all, int folder);
 int playback_unshuffle(void);   /* the stock mode Shuffle Songs replaces */
 int playback_shuffle(int mode); /* the queue as Shuffle Songs, Repeat All; the next restores mode */
 unsigned playback_ahead(unsigned *out, unsigned max); /* Up Next's rows, any mode */
+int playback_successor(int automatic);                /* advanced play's next row, -1 none */
+int autoplay_ask(void);                               /* autoplay.c: a pressed Next at the queue's end */
 int playback_advanced(void); /* advanced play (a shuffle's own order) runs */
 int playback_listable(void);    /* View Queue: a shuffle's order is up (stock Shuffle given one) */
 int playback_group_skip(int forward);

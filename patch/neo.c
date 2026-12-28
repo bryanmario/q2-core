@@ -5,6 +5,7 @@
  * 36 rows. Every colour is final: nothing here is flipped for the light half. Shaded pieces are finished pictures
  * (assets/neo); boxes with a light and a shadow are drawn once and kept, as nothing on a page may cost a frame. */
 #include "navigation.h"
+#include "dither.h"
 #include "neo.h"
 
 #define COVER_NP NEO_NP_SIDE
@@ -550,6 +551,43 @@ static void box_make(kept_t *b, int w, int h, float R, const look_t *L) {
     free(rgb);
     free(cov);
 }
+/* The box's solid pixels as the screen's own levels. Its colour changes from row to row, and the screen's 4 x 4 steps
+ * (dither.h) light more of a row's pixels on some rows than on others: on such a box those rows were lines across it
+ * (the lit row, Q2 Core 2.0.0). These steps (still_px's) are as many on every row, by the pixel's place on the screen, so
+ * a box that glides or is painted in parts matches. x, y: the picture's corner on the canvas, w x H all of it. */
+#define LCD_ALPHA 0xe4 /* a byte: the global alpha */
+void *dither_lcd(void); /* dither.c */
+static void box_still(void *canvas, const kept_t *b, int x, int y, int w, int H) {
+    void *lcd = P(canvas, CANVAS_LCD);
+    if (lcd != dither_lcd() || ((const unsigned char *)canvas)[0xe] != 255 || ((const unsigned char *)lcd)[LCD_ALPHA] != 255 ||
+        I(lcd, LCD_DRAW_MODE) != LCD_DRAW_NORMAL || I(lcd, LCD_FORMAT) != LCD_BGRA8888 ||
+        I(lcd, LCD_LINE_LENGTH) != 4 * I(lcd, LCD_W) || !P(lcd, LCD_OFFLINE_FB))
+        return;
+    int sw = I(lcd, LCD_W), sh = I(lcd, LCD_H), clip[4];
+    x += I(canvas, CANVAS_X), y += I(canvas, CANVAS_Y);
+    canvas_get_clip_rect(canvas, clip);
+    int x0 = clip[0] > 0 ? clip[0] : 0, y0 = clip[1] > 0 ? clip[1] : 0, x1 = clip[0] + clip[2] < sw ? clip[0] + clip[2] : sw,
+        y1 = clip[1] + clip[3] < sh ? clip[1] + clip[3] : sh;
+    const unsigned *px = (const unsigned *)(const void *)bitmap_lock_buffer_for_read(b->img);
+    if (!px) return;
+    unsigned stride = bitmap_get_line_length(b->img) / 4;
+    int left = b->wide ? w : b->side, right = b->wide ? w : w - b->side; /* the plain middle */
+    for (int j = y < y0 ? y0 - y : 0; j < H && y + j < y1; ++j) {
+        unsigned *to = (unsigned *)P(lcd, LCD_OFFLINE_FB) + (y + j) * sw + x, mid = left < right ? b->mid[j] : 0;
+        const unsigned *from = px + (unsigned)j * stride;
+        for (int i = x < x0 ? x0 - x : 0; i < w && x + i < x1; ++i) {
+            unsigned c = mid;
+            if (i < left || i >= right) { /* a picture's pixels are R, G, B, A */
+                c = from[i < left ? i : i - right + left];
+                c = (c & 0xff00ff00u) | (c >> 16 & 255) | (c & 255) << 16;
+            }
+            if (c >> 24 != 255) continue;
+            unsigned f = ((unsigned)(x + i) * 4398 + (unsigned)(y + j) * 383 & 0xffff) * 13564 >> 8 & 0xffff;
+            to[i] = (to[i] & 0xff000000u) | (dither_px(c, (f >> 13) * 0x10001u, (65535 - f) >> 14 << 8) & 0xffffffu);
+        }
+    }
+    bitmap_unlock_buffer(b->img);
+}
 /* The box kind (NB_*) over x, y, w, h, its corners R at most half its sides. Restores the fill. */
 void neo_box(void *canvas, int x, int y, int w, int h, int R, int kind) {
     static kept_t kept[32];
@@ -580,6 +618,7 @@ void neo_box(void *canvas, int x, int y, int w, int h, int R, int kind) {
     if (b->wide) {
         rect_t from = { 0, 0, w, H }, to = { x, y, w, H };
         canvas_draw_image(canvas, b->img, &from, &to);
+        box_still(canvas, b, x, y, w, H);
         return;
     }
     unsigned saved = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR);
@@ -598,6 +637,7 @@ void neo_box(void *canvas, int x, int y, int w, int h, int R, int kind) {
     canvas_draw_image(canvas, b->img, &from, &to);
     from.x = b->side, to.x = x + w - b->side;
     canvas_draw_image(canvas, b->img, &from, &to);
+    box_still(canvas, b, x, y, w, H);
 }
 /* The lit block over r, R its corners; white: on a blurred page. */
 void neo_lit(void *canvas, const rect_t *r, int R, int white) {
@@ -1016,6 +1056,16 @@ void neo_ground(void *win, void *canvas, int x, int w, int y0, int y1) {
     stock_canvas_set_fill_color(canvas, fill);
 }
 static void big_paint(void *canvas);
+/* neo_page is about to lay a ground that takes every pixel of win, on the screen itself: the flat fill stock puts there first
+ * would never be seen (Q2 Core 1.9.9). Pop-ups, the top line and a page on its way in or out keep it. */
+int neo_page_covers(void *win, void *canvas) {
+    void *wm = window_manager(), *lcd;
+    if (!win || P(win, W_PARENT) != wm) return 0;
+    lcd = P(canvas, CANVAS_LCD);
+    return lcd && lcd == dither_lcd() && ((unsigned char *)canvas)[0xe] == 255 && !I(win, W_X) && I(win, W_Y) >= 0 &&
+           I(win, W_W) == 375 && I(win, W_Y) + I(win, W_H) <= 320 && !tk_strcmp(widget_get_type(win), "window") &&
+           !window_manager_is_animating(wm) && (!cf_ground_on(win) || coverflow_covers(win));
+}
 /* What lies behind a page's words, on the window win, under everything else it draws. */
 void neo_page(void *win, void *canvas) {
     void *lcd = P(canvas, CANVAS_LCD);
@@ -1044,6 +1094,8 @@ void neo_page(void *win, void *canvas) {
  * its name, and what there is to say of it, under it. */
 #define PANE_DROP 6 /* the picture and words under the approved pictures' places */
 static int pane_blur;
+/* The pane is about to turn: the top line's part of it takes the ground, and its words the ink, in the same frame. */
+void neo_pane_turn(int covers) { pane_blur = covers && cover.key; }
 void neo_pane(void *w, void *canvas, int x, int y, int covers, const char *icon, const char *name,
               const char *detail) {
     unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR);
@@ -1132,6 +1184,7 @@ void neo_bar(void *bar, void *canvas, void *page, unsigned battery) {
         if (!home && w && label_width(canvas, st.bar_title, 17, SEMI) <= room + 5) room += 5; /* a hair too long: closer */
         label_line(canvas, st.bar_title, 57, 9, room, 22, 17, SEMI, ink, WORDS_LEFT);
     }
+    if (home) pane_fade_painted(2, canvas);
     stock_canvas_set_fill_color(canvas, fill);
 }
 
@@ -1354,11 +1407,23 @@ void neo_scroll(void *canvas, int x, int y, int len) { neo_scroll_in(canvas, x, 
 /* ... in the colour c at the alpha a0. */
 void neo_scroll_in(void *canvas, int x, int y, int len, unsigned c, int a0) {
     unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR);
-    for (int j = 0; j < len; ++j)
+    static float cap[2][4]; /* a round end's two rows, worked out once: the other end's are the same, turned over */
+    if (len > 3 && !cap[1][0])
+        for (int i = 0; i < 8; ++i) cap[i >> 2][i & 3] = covered_at((float)(i & 3), (float)(i >> 2), 3.5f, 16, 1.75f);
+    for (int j = 0; j < len; ++j) {
+        if (len > 4 && j == 2) { /* between them each row is the same: three whole columns and half a one */
+            stock_canvas_set_fill_color(canvas, (RGBA(c) & 0xffffffu) | (unsigned)a0 << 24);
+            canvas_fill_rect(canvas, x, y + 2, 3, len - 4);
+            stock_canvas_set_fill_color(canvas, (RGBA(c) & 0xffffffu) | (unsigned)(.5f * (float)a0 + .5f) << 24);
+            canvas_fill_rect(canvas, x + 3, y + 2, 1, len - 4);
+            j = len - 2;
+        }
         for (int i = 0; i < 4; ++i) {
-            unsigned a = (unsigned)(covered_at((float)i, (float)j, 3.5f, (float)len, 1.75f) * (float)a0 + .5f);
+            float in = len > 3 ? cap[j < 2 ? j : len - 1 - j][i] : covered_at((float)i, (float)j, 3.5f, (float)len, 1.75f);
+            unsigned a = (unsigned)(in * (float)a0 + .5f);
             if (a) scrub_row(canvas, a << 24 | c, x + i, y + j, 1);
         }
+    }
     stock_canvas_set_fill_color(canvas, fill);
 }
 

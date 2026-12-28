@@ -1264,11 +1264,11 @@ def test_a_toast_is_the_same_dark_box_in_either_half(fw, st):
     assert bright(light) < 3 * 0x80  # dark in the light half too
 
 
-def test_the_serials_qr_takes_the_boxs_colour_on_its_own_rect(fw, st):
-    (_, color, radius), = toast(fw, st, ['Done'])[2].boxes
+def test_the_serials_qr_is_on_white_on_its_own_rect(fw, st):
     win, labels, canvas = toast(fw, st, ['SN'], name='showsn_dialog')
-    assert win.props['style:normal:bg_color'] == i32(color) and win.props['style:normal:round_radius'] == radius
-    assert not canvas.boxes and labels[0].box == (0, 140, 375, 30)  # no box: its lines where stock put them
+    ((x, y, w, h), color, radius), = canvas.boxes
+    assert win.props['style:normal:bg_color'] == 0 and (x, y, w, h) == (0, 0, *win.box[2:]) and (color, radius) == (0xffffffff, 12)
+    assert labels[0].box == (0, 140, 375, 30)  # its lines where stock put them
 
 
 def test_another_dialog_is_not_a_toast(fw, st):

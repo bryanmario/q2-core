@@ -1180,6 +1180,7 @@ def test_a_state_record_not_written_whole_leaves_the_last_one(q2):
 @pytest.mark.parametrize('status, after', [(PLAYING, PAUSED), (PAUSED, PAUSED), (STOPPED, STOPPED)])
 def test_a_bluetooth_headset_going_pauses_what_plays_and_coming_back_resumes_nothing(q2, status, after):
     q2.var('g_bluetoothflag').value = q2.var('bt_linkstatus').value = 1
+    q2.way = 1  # Bluetooth is what plays
     q2.status = status
     q2.loop()
     q2.loop()
@@ -1228,8 +1229,10 @@ def test_bluetooth_and_the_wire_keep_their_own_volumes_across_a_restart(q2):
 
 
 def saves(q2):
-    """Each volume save that reached config.ini, a rewrite of the whole file: (level, key)."""
-    return [(a[0], C.string_at(a[2])) for _, a in q2.fw.calls('stock_write_config_trampoline')]
+    """Each volume save that reached config.ini, a rewrite of the whole file: (level, key). A first start's own two
+    (system.c apo_first) are left out."""
+    return [(a[0], C.string_at(a[2])) for _, a in q2.fw.calls('stock_write_config_trampoline')
+            if C.string_at(a[2]) not in (b'SAVEPOWERMODE', b'APOTEN')]
 
 
 @pytest.mark.parametrize('way, lit, gap, key', [

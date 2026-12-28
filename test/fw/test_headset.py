@@ -13,6 +13,7 @@ from test_radio import Rd  # test_radio.py keeps the mirror
 KEY_PLAY, KEY_BACK_BTN, KEY_FWD_BTN = O['KEY_PLAY'], O['KEY_BACK_BTN'], O['KEY_FWD_BTN']
 NEXT, PLAYPAUSE, PREV, STOP, PAUSE, PLAYCD, PAUSECD, PLAYKEY = 163, 164, 165, 166, 119, 200, 201, 207
 PLAYING, PAUSED, STOPPED = 2, 3, 1
+HEADPHONE, BLUETOOTH = 0, 1  # mclGetOutputWay
 PAIRS, LINK_MAC, STOCK_STATUS = 0xa51cc0, 0xa51d18, 0x4ffb80  # pdeq_btpairlist, BTLINKMAC, stock's status callback
 
 
@@ -21,7 +22,7 @@ class Hs(C.Structure):
                 *((n, C.c_uint) for n in ('worker_generation checked epoch paused_epoch paused_at recent_at recent_owner '
                                           'recent_session last_at session linked_at eq_checked').split()),
                 *((n, C.c_int) for n in 'linked known ears want paused owner automatic last_key'.split()),
-                ('address', C.c_ubyte * 14), ('airpods', C.c_int)]
+                ('address', C.c_ubyte * 14), ('airpods', C.c_int), ('heard', C.c_int)]
 
 
 def hs(fw):
@@ -833,6 +834,7 @@ def test_a_poll_within_100_ms_does_nothing(fw):
 def test_the_link_dropping_pauses_and_ends_the_worker_s_generation(fw):
     player = Player(fw)
     threads(fw)
+    fw.mock('mclGetOutputWay', lambda *_: BLUETOOTH)
     flags(fw)
     poll(fw, player)
     generation = hs(fw).generation
@@ -848,6 +850,68 @@ def queue(fw, *codes):
     for code in codes:
         state.keys[state.head % 16] = code
         state.head += 1
+
+
+def test_a_link_drop_while_the_jack_or_a_usb_dac_plays_pauses_nothing(fw):
+    for way in 0, 2:
+        player = Player(fw)
+        threads(fw)
+        fw.mock('mclGetOutputWay', lambda *_: way)
+        flags(fw)
+        poll(fw, player)
+        poll(fw, player)
+        flags(fw, link=0)
+        poll(fw, player)
+        assert player.status == PLAYING and hs(fw).linked == 0, way
+
+
+def test_a_link_drop_on_bluetooth_pauses_though_stock_moved_the_music_to_the_jack_first(fw):
+    """Stock's checkBluetoothStatus moves the output and clears the link in one pass of the UI loop."""
+    player, way = Player(fw), [BLUETOOTH]
+    threads(fw)
+    fw.mock('mclGetOutputWay', lambda *_: way[0])
+    flags(fw)
+    poll(fw, player)
+    poll(fw, player)
+    way[0] = HEADPHONE
+    flags(fw, link=0)
+    poll(fw, player)
+    assert player.toggles() == 1 and player.status == PAUSED
+
+
+def test_buds_out_of_the_ears_leave_the_jack_playing(fw):
+    """The AirPods stay linked with both buds out while the jack plays: each Play holds."""
+    player = Player(fw)
+    threads(fw)
+    fw.mock('mclGetOutputWay', lambda *_: HEADPHONE)
+    flags(fw)
+    poll(fw, player)
+    hs(fw).report = 4 | 3
+    poll(fw, player)
+    hs(fw).report = 4
+    for _ in range(4):
+        player.status = PLAYING
+        poll(fw, player)
+        assert player.status == PLAYING
+
+
+def test_back_on_bluetooth_the_buds_in_resume_nothing_paused_before_the_jack(fw):
+    player, way = Player(fw), [BLUETOOTH]
+    threads(fw)
+    fw.mock('mclGetOutputWay', lambda *_: way[0])
+    flags(fw)
+    poll(fw, player)
+    hs(fw).report = 4 | 3
+    poll(fw, player)
+    hs(fw).report = 4  # both out: a pause
+    poll(fw, player)
+    assert player.toggles() == 1 and player.status == PAUSED
+    way[0] = HEADPHONE
+    hs(fw).report = 4 | 3
+    poll(fw, player)
+    way[0] = BLUETOOTH
+    poll(fw, player)
+    assert player.toggles() == 1
 
 
 def test_queued_keys_are_dispatched_in_order(fw):
@@ -889,6 +953,7 @@ def test_a_stale_worker_s_keys_wait(fw):
 def test_the_poll_reads_the_ears(fw):
     player = Player(fw)
     threads(fw)
+    fw.mock('mclGetOutputWay', lambda *_: BLUETOOTH)
     flags(fw)
     poll(fw, player)
     hs(fw).report = 4 | 3
@@ -930,6 +995,7 @@ def test_each_link_change_syncs_the_headset_s_volume_afresh(fw, before, after):
 def test_a_new_link_s_first_report_isn_t_measured_against_the_last_link_s(fw):
     player = Player(fw)
     threads(fw)
+    fw.mock('mclGetOutputWay', lambda *_: BLUETOOTH)
     flags(fw)
     poll(fw, player)
     hs(fw).report = 4 | 3

@@ -77,7 +77,7 @@ int ringnav_lyric_follow(void *lrc, int x, int y, int ms) {
     lyric_pad(lrc);
     if (lrc == st.np_lrc) {
         if (st.lyric_held || nl.lyric_spun == 2 || lyrics_on(lrc) || pointer_down()) return 0;
-        if (lyrics_shown()) {
+        if (lyrics_shown() && !st.np_stale) { /* not from the line the screen went dark on */
             lyric_glide(lrc, y * 16);
             return 0;
         }

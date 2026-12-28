@@ -123,7 +123,12 @@ void neo_slider_page(void *w, void *canvas) {
             neo_line(canvas, "R", 339, 208 - y, 20, 22, 17, PLAIN, neo_ink2(), WORDS_CENTRE);
         }
     }
-    neo_wide_line(canvas, (const unsigned *)st.slider_hint, 20, 254 - y, 335, 22, 17, PLAIN, neo_ink2(), WORDS_CENTRE);
+    else if (kind == SLIDER_BOOT && !own) { /* Starting Volume off: the volume is the last one's */
+        neo_line(canvas, "Off", 30, 164 - y, 315, 30, 24, SEMI, neo_ink(), WORDS_CENTRE);
+        neo_line(canvas, "Starts at the last volume used.", 30, 204 - y, 315, 22, 17, PLAIN, neo_ink2(), WORDS_CENTRE);
+    }
+    const void *hint = kind == SLIDER_BOOT && !own ? (const void *)L"Press Center to Turn On or Off" : st.slider_hint;
+    neo_wide_line(canvas, (const unsigned *)hint, 20, 254 - y, 335, 22, 17, PLAIN, neo_ink2(), WORDS_CENTRE);
 }
 /* The bar over stock's own. */
 void neo_slider_bar(void *w, void *canvas) {
@@ -432,16 +437,15 @@ static unsigned faded(unsigned c, float a) {
 static void wheel_name(void *canvas, int i, float d, int on) {
     static const short mid[2][5] = { { 61, 104, 165, 226, 269 }, { 54, 90, 162, 236, 293 } },
                        size[2][5] = { { 18, 23, 30, 23, 18 }, { 17, 22, 32, 22, 17 } };
-    static const unsigned char kept[] = { 17, 18, 20, 22, 23, 26, 28, 30, 32 }; /* a size is made once: only these */
-    float off = d < 0 ? -d : d, px = along(size[wh.two], d);
-    int c = (int)(along(mid[wh.two], d) + .5f) - TOP, k = 0;
-    while (k + 1 < (int)sizeof kept && (float)kept[k + 1] <= px + .5f) ++k;
+    /* its full size comes while it still moves, a pixel at a time: grown as it settles, the last step shows */
+    float off = d < 0 ? -d : d, px = along(size[wh.two], off < .2f ? 0 : off < 1 ? (off - .2f) / .8f : off);
+    int c = (int)(along(mid[wh.two], d) + .5f) - TOP;
     unsigned ink = on ? neo_on() : off < 1.5f ? neo_ink() : neo_ink2();
-    neo_line(canvas, wh.name[i], off < .5f ? 64 : 30, c - 22, off < .5f ? 247 : 315, 44, kept[k], SEMI,
+    neo_line(canvas, wh.name[i], off < .5f ? 64 : 30, c - 22, off < .5f ? 247 : 315, 44, px < 17 ? 17 : (int)(px + .5f), SEMI,
              faded(ink, (2.6f - off) / .6f), WORDS_CENTRE);
     if (wh.two && off < 1.7f) {
         unsigned quiet = on ? (neo_on() & 0xffffffu) | 0xeb000000u : neo_ink2();
-        neo_line(canvas, wh.line[i], 30, c + (int)(along(size[1], d) / 2 + .5f) + 1, 315, 21, 17, PLAIN,
+        neo_line(canvas, wh.line[i], 30, c + (int)(px / 2 + .5f) + 1, 315, 21, 17, PLAIN,
                  faded(quiet, (1.7f - off) / .6f), WORDS_CENTRE);
     }
 }

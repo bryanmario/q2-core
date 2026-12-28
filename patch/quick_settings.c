@@ -60,6 +60,12 @@ static int quick_long(const void *unused) {
         if (eq && top) return 0;
         if (eq) peq_page_replace(eq);
     }
+    if (page < 3) { /* the same for these two, stock's: one further down closes first */
+        const char *name = page == 1 ? "wifi_page" : "bluetooth_page";
+        void *top = window_manager_get_top_window(window_manager());
+        if (top && !tk_strcmp(widget_get_prop_str(top, "name", ""), name)) return 0;
+        if (navigator_window_is_exist(name)) navigator_close(name);
+    }
     navigator_to(page == 1   ? "systemset/wifi_page"
                  : page == 2 ? "systemset/bluetooth_page"
                              : "playset/equalizer_page"); /* as Playback's EQ row (0x4bd284) */

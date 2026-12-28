@@ -3066,13 +3066,13 @@ def test_now_playing_loads_the_layout_centred_now_playing_picks(fw, world, st, c
     assert asked[0].endswith(page)  # the set's own copy, if it has one, of that page
 
 
-@pytest.mark.parametrize('name', ['showsn_dialog', 'checkfw_dialog'])
+@pytest.mark.parametrize('name, ours', [('showsn_dialog', 'default(alpha=128)'), ('checkfw_dialog', '')])
 @pytest.mark.parametrize('number, cleared', [(CLASSIC, 1), (MINIMAL, 0)])
-def test_the_small_dialogs_don_t_dim_what_is_under_them(fw, world, st, name, number, cleared):
+def test_the_update_s_dialog_dims_nothing_and_the_serial_s_qr_dims_the_page(fw, world, st, name, ours, number, cleared):
     theme(fw, number)
     win = world.window(name, 'dialog', highlight='default(alpha=200)')
     ui_load(fw, st, name.encode(), win)
-    assert (world[win].props['highlight'] == '') == bool(cleared)
+    assert world[win].props['highlight'] == (ours if cleared else 'default(alpha=200)')
 
 
 def test_a_dialog_s_highlight_is_stock_s_for_the_others(fw, world, st):
@@ -3183,3 +3183,49 @@ def test_the_first_reachable_list_is_repainted_once(fw, world, st):
     paint_bg(fw, bar, Canvas(fw))
     paint_bg(fw, bar, Canvas(fw))
     assert world.invalid.count((rows, None)) == 1
+
+
+# Q2 Core 1.9.9: no work under or beside what the eye gets
+
+class Dt(C.Structure):  # dither.c's dt
+    _fields_ = [('end', C.c_void_p), ('lcd', C.c_void_p)]
+
+
+@pytest.mark.parametrize('change, stock', [
+    ({}, 0),                                 # a page at rest on the screen: its own ground takes every pixel
+    ({'kind': 'dialog'}, 1),                 # a pop-up keeps stock's fill,
+    ({'kind': 'system_bar'}, 1),             # and the top line,
+    ({'box': (40, 0, 375, 320)}, 1),         # a page beside its place,
+    ({'box': (0, 0, 300, 320)}, 1),          # one that is not as wide as the screen,
+    ({'box': (0, 60, 375, 320)}, 1),         # or that hangs out of it,
+    ({'animating': 1}, 1),                   # one on its way in or out,
+    ({'alpha': 254}, 1),                     # one that fades,
+    ({'other': 1}, 1),                       # one painted into a picture
+])
+def test_stock_s_fill_is_left_out_only_under_a_page_s_own_whole_ground(fw, world, change, stock):
+    theme(fw, CLASSIC)
+    win = world.window('settings_page', kind=change.get('kind', 'window'), box=change.get('box', (0, 36, 375, 284)))
+    fw.mock('window_manager_is_animating', lambda *_: change.get('animating', 0))
+    canvas = Canvas(fw)
+    canvas.raw[0xe] = change.get('alpha', 255)
+    fw.var('dither__dt', Dt).lcd = 0x1000 if change.get('other') else C.addressof(canvas.lcd)
+    assert bool(fw.fn('neo_page_covers', C.c_int, C.c_void_p, C.c_void_p)(win, canvas.p)) == (not stock)
+    paint_bg(fw, win, canvas)
+    assert len(fw.calls('stock_paint_bg_trampoline')) == stock
+
+
+@pytest.mark.parametrize('length', [1, 3, 4, 5, 24, 200])
+def test_the_scroll_bar_is_round_at_both_ends_and_two_fills_between(fw, world, length):
+    canvas = Canvas(fw)
+    fw.fn('neo_scroll_in', None, C.c_void_p, C.c_int, C.c_int, C.c_int, C.c_uint, C.c_int)(canvas.p, 366, 50, length, 0xffffff, 0x73)
+    px = {}
+    for x, y, w, h, color in canvas.fills:
+        for j in range(y, y + h):
+            for i in range(x, x + w):
+                assert (i, j) not in px  # nothing is laid on twice: it is see-through
+                px[i, j] = color >> 24
+    row = lambda j: [px.get((366 + i, 50 + j), 0) for i in range(4)]  # noqa: E731
+    assert all(row(j) == row(length - 1 - j) for j in range(length))
+    if length > 4:
+        assert all(row(j) == [0x73, 0x73, 0x73, 0x3a] for j in range(2, length - 2)) and row(0) != row(2)
+        assert len(canvas.fills) <= 2 + 4 * 4

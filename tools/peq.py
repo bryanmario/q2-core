@@ -16,6 +16,21 @@ CMD_DONE = (0x42d824, 0x0c10afa0)  # jal 0x42be80, the command handler
 # Stopped, the idle loop's usleep(10000) becomes a futex wait on the play flag, which the command handler's
 # wrapper wakes (CMD_DONE; peq_player.c, docs/internals.md#battery).
 IDLE_WAIT = (0x42da28, 0x0c2b71bc)  # jal usleep
+# The fill loop's sleep until the ring has room for a period (hci_fill_wait in peq_player.c, docs/internals.md#battery).
+FILL_WAIT = (0x42f570, 0x0c129608)  # jal usec_sleep
+# The format filter's sample loops, each a libm call or a load, convert, scale and store a sample: ours, the same bits
+# (patch/convert.c). Packed S24 to float isn't one: stock's loop is as short. ($a0 source, $a1 destination, $a2 samples);
+# each block ends where stock's loop did.
+CONVERT = (('s16_float', 0x451bb8, (0x3c020089, 0x00003825, 0xc4417ee0, 0x00a02025, 0x84620000),   # af_format's S16 to float play
+            (0x00602025, None, 0x02003025, 0x1000000a, 0x8ea50000)),       # move $a0, $v1; jal; move $a2, $s0; b 0x451bf0; lw $a1, 0($s5)
+           ('float_s16', 0x452188, (0x3c020089, 0x0000a025, 0xc4547ee4, 0x02c09825, 0x26940001, 0xc64c0000),  # float to S16
+            (0x02402025, 0x02c02825, None, 0x02203025, 0x1000000e, 0)),    # move $a0, $s2; move $a1, $s6; jal; move $a2, $s1; b 0x4521d4; nop
+           ('s32_float', 0x45274c, (0x3c030089, 0x00113080, 0xc4617ef8, 0x00a02025, 0x00463021),      # the generic play's S32 to float
+            (0x00402025, None, 0x02203025, 0x10000009, 0x8e450000)),       # move $a0, $v0; jal; move $a2, $s1; b 0x452780; lw $a1, 0($s2)
+           ('float_s32', 0x452974, (0x3c030088, 0x00409825, 0xc47674c4, 0x0011a880, 0x3c030088),      # float to S32
+            (0x00402025, None, 0x02203025, 0x1000009e, 0)),                # ... b 0x452bfc; nop
+           ('float_s24', 0x452da4, (0x3c030089, 0x00119880, 0xc4747ef0, 0x3c14007f, 0x00539821),      # float to packed S24
+            (0x00402025, None, 0x02203025, 0x1000ff92, 0)))                # ... b 0x452bfc; nop
 # The audio demuxer's seek slot (demuxer_desc_audio at 0x8a1230) holds demux_audio_seek; see docs/internals.md.
 SEEK_SLOT, STOCK_SEEK = 0x8a125c, 0x48dd5c
 # demux_audio_open's calls to the ID3v2 frame walker (0x48f260) that feeds ReplayGain; see docs/internals.md.
@@ -30,6 +45,14 @@ MP3_ALLOC, MP3_FILTER, MP3_CLOSE = 0x490740, 0x480490, 0x8a1258
 MP3_READ, DEMUX_READ = 0x4b37dc, 0x4857bc
 # The audio demuxer's fill slot.
 MP3_FILL, DEMUX_FILL = 0x8a1250, 0x48cd34
+# ad_libmad's libmad: its context's calloc, its call of the synthesis filter, and its loops to 16 bits after it, which
+# become one call each of patch/mp3_synth.c (docs/internals.md#mp3-decoding).
+MP3_SYNTH = ((0x4b3b28, 0x0c2b7148, 'mp3_context'), (0x4b387c, 0x0c2b7380, 'mp3_synth_frame'))  # jal calloc; jal mad_synth_frame
+MP3_OUTPUT = ((0x4b38a8, 0x24020002, 0x02c02025),  # move $a0, $s6, the context
+              (0x4b38ac, 0x1062002b, None),        # jal mp3_output
+              (0x4b38b0, 0, 0x02802825),           # move $a1, $s4, where the 16 bits go
+              (0x4b38b4, 0x24840004, 0x1000000e),  # b 0x4b38f0, the loops' end
+              (0x4b38b8, 0x3c06f000, 0x00403825))  # move $a3, $v0: the next frame goes there
 # The equalizer filter's descriptor (pinned: its strings, its flags and its open, af_equalizer's), and its open slot,
 # which becomes peq_open.
 EQ_DESC, EQ_OPEN_SLOT, EQ_OPEN = 0x895278, 0x89528c, 0x450614
@@ -46,6 +69,9 @@ MIXER_WORDS = ((0x428820, 0xc460777c, 0x00402025),  # move $a0, $v0
                (0x428830, 0x4504004d, 0x10400026),  # beqz $v0, 0x4288cc (delay slot already nop)
                (0x428838, 0x8c500004, 0x10000064),  # b 0x4289cc
                (0x42883c, 0x12000023, 0))
+# The volume filter scales 16-bit samples by a gain cut to 1/256 steps, rounding down, unless it is offered floats, as after
+# an EQ. It asks for floats every time: beqz $v1 -> b (docs/internals.md#headset-controls-and-volume).
+VOLUME_FLOAT = (0x45ca24, 0x10600009, 0x10000009)
 # ao_alsa's descriptor init slot (0x890b14; stock init 0x4389b8), which becomes ao_init: on Bluetooth or a USB DAC
 # the same request asks for the rate and format it negotiated last time, so a gapless change keeps the PCM open.
 AO_INIT_SLOT, AO_INIT = 0x890b1c, 0x4389b8
@@ -126,6 +152,7 @@ LIBC = {
     'realloc': ('void *', 'void *, unsigned'),  # addon.c got: a kept reply to its size
     'free': ('void', 'void *'),
     'memmove': ('void *', 'void *, const void *, unsigned'),
+    'memalign': ('void *', 'unsigned, unsigned'), 'mad_synth_frame': ('void', 'void *, const void *'),  # mp3_synth.c
     'pow': ('double', 'double, double'), 'cos': ('double', 'double'),
     'sin': ('double', 'double'), 'log': ('double', 'double'),
     'fopen': ('void *', 'const char *, const char *'),
@@ -264,9 +291,13 @@ def compile_common(out, binary, player=False, flac_experiments=()):  # pragma: n
     if player: flags += ['-mnan=2008']
     elif __import__('os').environ.get('Q2_NP_FAKE'): flags += ['-DNP_FAKE'] # as build.py's: the emulator only, never shipped
     objects = []
-    # Only the convolver needs MSA: peq_player.c asks the kernel for it before the first call
-    audio = {'surround.c': ['-O3', '-march=mips32r5', '-mmsa', '-ffp-contract=fast']}
-    for name in (['peq.c', 'peq_player.c', 'surround.c', 'mp3_gapless.c', 'lavf_gapless.c'] + [f'flac_{n}.c' for n in flac_experiments]) if player else UI_SOURCES:
+    # These need MSA: peq_player.c asks the kernel for it before the first call. The EQ's bits are the plain C's:
+    # never a fused multiply-add there. o32's stack is on 8 bytes, a vector's edge is 16, and clang spills vectors there
+    # without moving to one: test/mp3_synth.py looks for that in all of them
+    audio = {'surround.c': ['-O3', '-march=mips32r5', '-mmsa', '-ffp-contract=fast'],
+             'peq_msa.c': ['-O3', '-march=mips32r5', '-mmsa', '-ffp-contract=off'],
+             'mp3_msa.c': ['-O3', '-march=mips32r5', '-mmsa', '-fno-vectorize', '-fno-slp-vectorize', '-mstackrealign']}
+    for name in (['peq.c', 'peq_player.c', 'peq_msa.c', 'surround.c', 'convert.c', 'mp3_synth.c', 'mp3_msa.c', 'mp3_gapless.c', 'lavf_gapless.c'] + [f'flac_{n}.c' for n in flac_experiments]) if player else UI_SOURCES:
         obj = out/(name+'.o')
         run('clang', *flags, *audio.get(name, []), '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
         objects.append(obj)
@@ -293,7 +324,9 @@ def patch_player(raw, out, flac_experiments=()):  # pragma: no mutate block
                       '*(.MIPS.abiflags) *(.reginfo) } }')
     run('ld.lld', '-m', 'elf32ltsmip', '--gc-sections', '-T', script, '-e', 'peq_open', '--undefined=mp3_seek', '--undefined=id3_gain',
         '--undefined=mp3_private_alloc', '--undefined=mp3_filter_entry', '--undefined=mp3_close', '--undefined=mp3_read', '--undefined=mp3_fill',
-        '--undefined=hci_idle_wait',
+        '--undefined=hci_idle_wait', '--undefined=hci_fill_wait',
+        *(f'--undefined={name}' for name, *_ in CONVERT),
+        *(f'--undefined={name}' for _, _, name in MP3_SYNTH), '--undefined=mp3_output',
         '--undefined=hci_pause_wait', '--undefined=hci_command', '--undefined=rs_open', '--undefined=ao_init', '--undefined=ao_uninit',
         *(f'--undefined={name}' for _, _, name in (*DAC_RELEASE, MIXER_VOLUME, *PROBE_STOP, *STOP_SITES, *STOP_STORES, STOP_FILL, *PRELOAD_CLOSE, FORCED_EOF, EXIT_HOLD, PRELOAD_PUBLISH, PRELOAD_FAILED, COLD_CLEAR, FLAC_GATE, SEEK_NOSYNC)),
         *(f'--undefined={symbol}' for n in flac_experiments for symbol in EXPORTS[n]),
@@ -308,6 +341,10 @@ def patch_player(raw, out, flac_experiments=()):  # pragma: no mutate block
     patch_word(data, *PAUSE_WAIT, jal(ps['hci_pause_wait']), 'pause loop waits for a command')
     patch_word(data, *CMD_DONE, jal(ps['hci_command']), 'a command wakes the idle and pause loops')
     patch_word(data, *IDLE_WAIT, jal(ps['hci_idle_wait']), 'idle loop waits on the play flag')
+    patch_word(data, *FILL_WAIT, jal(ps['hci_fill_wait']), 'fill loop sleeps once a period, once in four while dark')
+    for name, address, stock, patched in CONVERT:
+        for i, (old, new) in enumerate(zip(stock, patched, strict=True)):
+            patch_word(data, address + 4*i, old, jal(ps[name]) if new is None else new, f'Format conversion {name}')
     for address, stock, patched in EQ_RATE_GATES:
         patch_word(data, address, stock, patched, 'Equalizer rate gate')
     patch_word(data, *MQA_OFF, 'MQA probe and decoder off')
@@ -318,6 +355,7 @@ def patch_player(raw, out, flac_experiments=()):  # pragma: no mutate block
     patch_word(data, MIXER_VOLUME[0], MIXER_VOLUME[1], jal(ps[MIXER_VOLUME[2]]), 'Software volume')
     for address, stock, patched in MIXER_WORDS:
         patch_word(data, address, stock, patched, 'Software volume')
+    patch_word(data, *VOLUME_FLOAT, 'Software volume')
     for address, stock, name in PROBE_STOP:
         patch_word(data, address, stock, j(ps[name]), 'Probe stop')
     patch_word(data, PRELOAD_PUBLISH[0], PRELOAD_PUBLISH[1], j(ps[PRELOAD_PUBLISH[2]]), 'Preload publish')
@@ -353,6 +391,10 @@ def patch_player(raw, out, flac_experiments=()):  # pragma: no mutate block
     patch_word(data, MP3_CLOSE, 0x48c394, ps['mp3_close'], 'MP3 gapless cleanup')
     patch_word(data, MP3_READ, jal(DEMUX_READ), jal(ps['mp3_read']), 'MP3 last frame')
     patch_word(data, MP3_FILL, DEMUX_FILL, ps['mp3_fill'], 'MP3 tail tags')
+    for address, stock, name in MP3_SYNTH:
+        patch_word(data, address, stock, jal(ps[name]), 'MP3 synthesis')
+    for address, stock, patched in MP3_OUTPUT:
+        patch_word(data, address, stock, jal(ps['mp3_output']) if patched is None else patched, 'MP3 synthesis')
     for address in ID3_CALLS:
         patch_word(data, address, jal(STOCK_ID3), jal(ps['id3_gain']), 'MP3 ReplayGain')
     patch_word(data, *LAVF_PRIV, 'lavf gapless window')

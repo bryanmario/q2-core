@@ -186,6 +186,7 @@ static struct {
     int linked, known, ears, want, paused, owner, automatic, last_key;
     unsigned char address[14];
     int airpods;
+    int heard; /* the music played on the link at the last linked poll, not on a jack or a USB DAC */
 } hs __attribute__((section(".scratch")));
 
 void headset_manual(void) {
@@ -555,9 +556,10 @@ void headset_poll(void) {
         hs.known = hs.paused = hs.recent_owner = 0;
         hs.linked = on;
         hs.linked_at = now;
-        if (!on && media_playing()) media_set_playing(0);
+        if (!on && hs.heard && media_playing()) media_set_playing(0);
     }
     if (!on) return;
+    hs.heard = mclGetOutputWay() == 1;
     if (!hs.running) headset_start();
     if (hs.worker_generation != hs.generation) return;
     while (hs.tail != hs.head) {
@@ -566,5 +568,9 @@ void headset_poll(void) {
         ++hs.tail;
         headset_command(code);
     }
-    headset_ears(hs.report);
+    /* Off Bluetooth, the ears say nothing, and the next report back on it is a first one: it never resumes. */
+    if (hs.heard)
+        headset_ears(hs.report);
+    else
+        hs.known = hs.paused = 0;
 }

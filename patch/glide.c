@@ -10,6 +10,7 @@
 #include "neo.h"
 
 void rowpics_quiet(int on), rowpics_list(void *w); /* rowpics.c */
+int rowpics_apart(void *w);
 int un_sliding(void);                              /* upnext.c: rows still make room */
 
 #define GLIDE_TAU 60.0f /* ms: 63% of the way */
@@ -17,6 +18,9 @@ int un_sliding(void);                              /* upnext.c: rows still make 
 #define GLIDE_STEP 48.0f /* ms a frame counts for at most: after a slow one it goes on from there, it does not leap */
 #define GLIDE_FAR 200   /* px behind at most, or a row where that is more */
 #define GLIDE_REST 400  /* ms after the last step the page counts as at rest */
+#define GLIDE_SHADE 8   /* px the block's shadow is soft at most, in every colour (neo.c look_of) */
+#define GLIDE_HOME 202  /* Split Home: the list's side, short of the pane by more than a paint's 4 px of slack; the block
+                           and its shadow end at 199 */
 static struct {
     void *w, *win;    /* the wheel's surface and its window */
     int kind, id;     /* menu_t's; the row the last tick chose */
@@ -27,6 +31,8 @@ static struct {
     float x, y, wide, high, to_x, to_y, to_w, to_h; /* its left edge on the surface, its middle in the list, its size */
     float mid;        /* the middle, in the list, of the row to_y belongs to */
     unsigned timer, last, ticked, rest, asked;
+    rect_t seen, next; /* the block as last painted and as the last step has it, in whole px on the surface */
+    int whole;         /* it was painted where no step had put it: the next one draws the list whole */
 } gl __attribute__((section(".scratch")));
 
 static float off_by(float d) { return d < 0 ? -d : d; }
@@ -121,13 +127,42 @@ static void glide_put(int top, int end) {
     gl.put = top;
     rowpics_quiet(0);
 }
-/* What a step changes: everything when the list moves, else the rows round the block. */
-static void glide_draw(float was, float was_x, float was_w) {
-    if (gl.scrolls || !gl.drawn) {
-        neo_glide_show(gl.w);
-        return;
+static int glide_at(void) { return gl.kind == 2 ? I(gl.w, TABLE_TOP) : gl.kind == 1 ? I(gl.w, SCROLL_Y) : 0; }
+/* The block as it is painted now, in whole px: against the list's own place to the fraction, or it would tremble as the
+ * rows pass under it. */
+static rect_t glide_box(void) {
+    float top = gl.scrolls ? gl.top : (float)glide_at();
+    rect_t r = { (int)(gl.x + .5f), (int)(gl.y - gl.high / 2 - top + 1000.5f) - 1000, (int)(gl.wide + .5f), (int)(gl.high + .5f) };
+    return r;
+}
+static int same_box(const rect_t *a, const rect_t *b) { return a->x == b->x && a->y == b->y && a->w == b->w && a->h == b->h; }
+/* What the block's step changes of rows that are pictures: the rows it was on and is on, each whole (its picture is laid
+ * down whole), and its shadow. Their lines on the surface; 0 where that is not known. */
+static int glide_rows(int *y0, int *y1) {
+    if (!gl.drawn || gl.whole || st.letter_timer || note_up() || un_sliding() || !rowpics_apart(gl.w)) return 0;
+    int at = glide_at(), a = gl.seen.y < gl.next.y ? gl.seen.y : gl.next.y, b = gl.seen.y + gl.seen.h, c = gl.next.y + gl.next.h;
+    if (c > b) b = c;
+    *y0 = a - GLIDE_SHADE, *y1 = b + GLIDE_SHADE;
+    for (int i = 0, n = (int)widget_count_children(gl.w); i < n; ++i) {
+        void *row = widget_get_child(gl.w, (unsigned)i);
+        int y = I(row, W_Y) - at, end = y + I(row, W_H);
+        if (!(*(unsigned short *)((char *)row + 0x24) & 4) || y >= b || end <= a) continue;
+        if (y < *y0) *y0 = y;
+        if (end > *y1) *y1 = end;
     }
-    int x = 0, y = 0, at = gl.kind == 2 ? I(gl.w, TABLE_TOP) : gl.kind == 1 ? I(gl.w, SCROLL_Y) : 0;
+    if (*y0 < 0) *y0 = 0;
+    if (*y1 > I(gl.w, W_H)) *y1 = I(gl.w, W_H);
+    return *y1 > *y0;
+}
+/* What a step changes: everything when the list moves (moved), else the rows round the block. */
+static void glide_draw(float was, float was_x, float was_w, int moved) {
+    int top = 0, end = 0, rows = !moved && glide_rows(&top, &end);
+    if (!rows && (moved || gl.scrolls || !gl.drawn || gl.whole)) {
+        gl.whole = 0;
+        neo_glide_show(gl.w);
+        if (moved || gl.scrolls || !gl.drawn) return; /* else the strip too: Play All, over the list, may just have lost the light */
+    }
+    int x = 0, y = 0, at = glide_at();
     for (void *p = gl.w; p && p != gl.win; p = P(p, W_PARENT)) x += I(p, W_X), y += I(p, W_Y);
     float a = was < gl.y ? was : gl.y, b = was < gl.y ? gl.y : was, high = gl.high > gl.to_h ? gl.high : gl.to_h;
     int tile = 2 * gl.to_w < (float)I(gl.w, W_W); /* of a grid */
@@ -138,6 +173,8 @@ static void glide_draw(float was, float was_x, float was_w) {
         a = was_x < gl.x ? was_x : gl.x, b = was_x + was_w > gl.x + gl.wide ? was_x + was_w : gl.x + gl.wide;
         r.x = x + (int)a - 14, r.w = (int)(b - a) + 28;
     }
+    if (rows) r.y = y + top, r.h = end - top;
+    if (!ipod_home() && home_menu(gl.win) && !push_slid(gl.w) && !note_up()) r.w = GLIDE_HOME; /* not the pane beside it */
     rowpics_quiet(1);
     widget_invalidate_force(gl.win, &r);
     rowpics_quiet(0);
@@ -158,13 +195,13 @@ static int glide_tick(const void *info) {
         neo_glide_end();
         return 0;
     }
-    int moved = gl.scrolls;
+    int moved = 0;
     if (gl.scrolls) {
         gl.top += ((float)gl.goal - gl.top) * k;
         int there = off_by((float)gl.goal - gl.top) < GLIDE_THERE, at;
         if (there) gl.top = (float)gl.goal;
         at = (int)(gl.top + .5f);
-        if (at != gl.put || there) glide_put(at, there);
+        if (at != gl.put || there) glide_put(at, there), moved = 1;
         gl.scrolls = !there;
     }
     gl.x += (gl.to_x - gl.x) * k, gl.y += (gl.to_y - gl.y) * k;
@@ -172,10 +209,11 @@ static int glide_tick(const void *info) {
     int there = off_by(gl.to_x - gl.x) < GLIDE_THERE && off_by(gl.to_y - gl.y) < GLIDE_THERE &&
                 off_by(gl.to_w - gl.wide) < 1 && off_by(gl.to_h - gl.high) < 1;
     if (there) gl.x = gl.to_x, gl.y = gl.to_y, gl.wide = gl.to_w, gl.high = gl.to_h;
-    if (moved)
-        neo_glide_show(gl.w);
-    else
-        glide_draw(was, was_x, was_w);
+    gl.next = glide_box();
+    /* the end of a long way goes slower than a px a step: no picture is made that is the last one again */
+    if ((!there || gl.scrolls) && !moved && gl.drawn && !gl.whole && !gl.due && !un_sliding() && same_box(&gl.seen, &gl.next))
+        return 8; /* RET_REPEAT */
+    glide_draw(was, was_x, was_w, moved);
     if (!there || gl.scrolls || gl.due || un_sliding()) return 8; /* RET_REPEAT; due: a tick of this very pass has its paint to come */
     gl.wheel = 0;
     gl.timer = 0;
@@ -200,9 +238,11 @@ void neo_glide_end(void) {
 void neo_glide_drop(void *w) {
     if (w == gl.w) gl.scrolls = gl.wheel = 0;
 }
-/* The block is not drawn on w now (a stop outside the list has the light): the next one comes from nowhere. */
+/* The block is not drawn on w now (a stop outside the list has the light): the next one comes from nowhere. This was the
+ * tick's paint too: with due left on, an album's Play All or Search's bar, once lit, had its list painted again at every
+ * step until the light went on (up to 1.9.8). */
 void neo_glide_lost(void *w) {
-    if (w == gl.w) gl.drawn = 0;
+    if (w == gl.w) gl.drawn = gl.due = 0, gl.whole = 1;
 }
 int neo_glide_live(void *w) { return w && w == gl.w && gl.timer != 0; }
 int neo_gliding(void) { return gl.timer != 0; }
@@ -240,7 +280,7 @@ int neo_glide_to(menu_t *m, int id, int mid, int h, int want) {
 }
 /* The block of row id at its paint, box its place on m's surface, mid its row's middle in the list: moved to where it is by
  * now. 1 while on its way. */
-int neo_glide_box(menu_t *m, int id, int mid, rect_t *box) {
+static int glide_place(menu_t *m, int id, int mid, rect_t *box) {
     int at = m->kind == 2 ? I(m->w, TABLE_TOP) : m->kind == 1 ? I(m->w, SCROLL_Y) : 0;
     if (m->kind != 1 && m->kind != 2) return 0;
     glide_on(m->w, m->kind);
@@ -257,9 +297,13 @@ int neo_glide_box(menu_t *m, int id, int mid, rect_t *box) {
         gl.x = x, gl.y = y, gl.wide = gl.to_w, gl.high = gl.to_h, gl.wheel = 0;
         return 0;
     }
-    /* against the list's own place to the fraction, or the block would tremble as the rows pass under it */
-    float top = gl.scrolls ? gl.top : (float)at;
-    box->x = (int)(gl.x + .5f), box->w = (int)(gl.wide + .5f), box->h = (int)(gl.high + .5f);
-    box->y = (int)(gl.y - gl.high / 2 - top + 1000.5f) - 1000;
+    *box = glide_box();
     return 1;
+}
+int neo_glide_box(menu_t *m, int id, int mid, rect_t *box) {
+    int on = glide_place(m, id, mid, box);
+    if (m->w != gl.w) return on;
+    gl.seen = *box;
+    if (!same_box(&gl.seen, &gl.next)) gl.whole = 1;
+    return on;
 }

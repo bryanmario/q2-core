@@ -345,6 +345,7 @@ demo	0x540c2c	0x4	playing_page_update	the only call to playing_page_lyrics_rebui
 demo	0x540e28	0x4	playing_page_update	the only call to np_info, after "play_unfav"; tools/build.py NP_INFO_CALL
 demo	0x5411f4	0x4	playing_page_update	the load of $25 for the only call to scroll_view_scroll_to, after "play_unfav"; tools/build.py LYRIC_FOLLOW, tools/build.py build
 demo	0x541204	0x4	playing_page_update	the only call to scroll_view_scroll_to, after "play_unfav"; tools/build.py LYRIC_FOLLOW
+demo	0x541360	0x4	playing_page_on_timer	the only call to playing_page_update; tools/build.py NP_TICK
 demo	0x5416cc	0x4	playing_page_on_keyup_seek	`bne $2, $3, +14 words` (2nd of 2 such), before the only call to power_keyup_detect, after "slider_play"; tools/build.py NP_CENTRE
 demo	0x541fd4	0x4	playing_page_init	the load of $25 for the only call to check_forbid_play_no_headset, after "/tmp/notsupport"; patch/navigation.c ringnav_playing
 demo	0x542034	0x4	playing_page_init	`lw $gp, 0x10($sp)` (12th of 13 such), before the only call to playing_page_update, after "/tmp/notsupport"; patch/playback.c PAGE_PICK_RET
@@ -515,6 +516,7 @@ hciplayer	0x439a90	0x4	ao_alsa_init	`sw $3, 0x17c($fp)`, after "hw:1,0"; tools/p
 hciplayer	0x439b8c	0x4	ao_alsa_init	the only call to ao_alsa_init, after "hw:1,0"; patch/peq_player.c OUTPUT_WAY
 hciplayer	0x439d44	0x4	ao_alsa_reset	the only call to ao_alsa_init; patch/peq_player.c OUTPUT_WAY
 hciplayer	0x43b47c	0x4	ao_alsa_play	the only call to snd_pcm_writei; patch/peq_player.c ao_write, tools/peq.py DAC_RELEASE
+hciplayer	0x45ca24	0x4	sub_45c88c	`beqz $3, +9 words`; tools/peq.py VOLUME_FLOAT
 hciplayer	0x46c674	0x4	sacd_iso_fill	`sw $3, 0x1e74($2)` (1st of 2 such); patch/peq_player.c PROBE_OPEN_RA, patch/peq_player.c STOP_SITE, tools/peq.py STOP_FILL
 hciplayer	0x479030	0x4	demux_sacd_iso_open	`lui $2, 0xb1` (11th of 14 such), before the only call to scarletbook_output_destroy, after "dsf"; tools/peq.py STOP_SITES
 hciplayer	0x479040	0x4	demux_sacd_iso_open	`lui $2, 0xb1` (12th of 14 such), before the only call to scarletbook_output_destroy, after "dsf"; tools/peq.py STOP_NOPS
@@ -554,6 +556,14 @@ hciplayer	0x493554	0x4	demux_audio_open	`b -1565 words` (192nd of 261 such); too
 hciplayer	0x4ae410	0x4	ad_ffmpeg_decode_audio	`addiu $5, $zero, 0x6`, before the only call to mp_msg, after "ape"; patch/peq_player.c flac_last
 hciplayer	0x4afd9c	0x4	lavf_check_file	`addiu $4, $zero, 0xc38`, the delay slot of the only call to calloc, after "hls,applehttp"; tools/peq.py LAVF_PRIV
 hciplayer	0x4b37dc	0x4	ad_libmad_read_frame	the only call to demux_read_data; tools/peq.py MP3_READ, DEMUX_READ
+hciplayer	0x4b387c	0x4	ad_libmad_decode_audio	the only call to mad_synth_frame; tools/peq.py MP3_SYNTH
+hciplayer	0x4b38a8	0x4	ad_libmad_decode_audio	`addiu $2, $zero, 0x2`; tools/peq.py MP3_OUTPUT
+hciplayer	0x4b38ac	0x4	ad_libmad_decode_audio	`beq $3, $2, +44 words`; tools/peq.py MP3_OUTPUT
+hciplayer	0x4b38b0	0x4	ad_libmad_decode_audio	`nop` (1st of 3 such); tools/peq.py MP3_OUTPUT
+hciplayer	0x4b38b4	0x4	ad_libmad_decode_audio	`addiu $4, $4, 0x4` (1st of 2 such); tools/peq.py MP3_OUTPUT
+hciplayer	0x4b38b8	0x4	ad_libmad_decode_audio	`lui $6, 0xf000`; tools/peq.py MP3_OUTPUT
+hciplayer	0x4b38f0	0x4	ad_libmad_decode_audio	`slt $2, $23, $16` (1st of 2 such); tools/peq.py MP3_OUTPUT
+hciplayer	0x4b3b28	0x4	ad_libmad_init	the only call to calloc; tools/peq.py MP3_SYNTH
 hciplayer	0x4ef96c	0x4	dsf_read_header	`sw $20, 0x1e70($2)`, after "block_align overflow"; patch/peq_player.c PROBE_LOOP_RA
 hciplayer	0x5096c0	0x4	iff_read_header	`sw $4, 0x1e70($2)` (5th of 5 such), after "compression %d and bit depth %d"; patch/peq_player.c PROBE_LOOP_RA
 hciplayer	0x517c48	0x4	mov_read_trak	7th of 8 calls to av_freep; tools/peq.py MOV_EDITS

@@ -26,3 +26,23 @@ Right to right    0.455354899168015
 
 The original audio and both conversions are available together at
 https://github.com/DiamondBond/q2-pod/tree/main/assets/surround
+
+Changed on 2026-12-27 by Q2 Core. surround-44100.wav and
+surround-48000.wav are no longer those two conversions, which Q2 Core
+keeps unchanged in its source as recorded-44100.wav and
+recorded-48000.wav. They are made from them by tools/surround_room.py
+in Q2 Core's source, which states each step:
+
+- the first 171 ms of the recording, its last 43 ms faded out
+  (8192 frames a file; the 44100 Hz file ends in zeros);
+- above 700 Hz, in the first 3.5 ms, the two same-ear responses share
+  one response and the two cross responses share one, so that left and
+  right are mirror images in the direct sound;
+- under 100 Hz, over the whole length, the two same-ear responses share
+  their mean and so do the two cross responses, so that a centred bass
+  is the same at both ears;
+- each ear's two responses are turned by half of the timing difference
+  a centred sound had between the ears from 100 to 700 Hz, and by half
+  of its level difference above 500 Hz (1.5 dB at most).
+
+The changed files stay under the GNU GPL version 2.

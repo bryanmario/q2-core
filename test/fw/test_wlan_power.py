@@ -155,6 +155,17 @@ def test_wifi_on_waits_for_the_chip_before_the_supplicant(tmp_path):
     assert code == 0 and log[:4] == ['killall', 'killall', 'ifconfig', 'wpa_supplicant']
 
 
+def test_wifi_on_while_the_chip_is_switched_off_binds_it_before_the_supplicant(tmp_path):
+    """q2wlan off holds its lock with wlan0 still there; they go away under wifi_connect.sh, here by new names."""
+    chip = Chip(tmp_path)
+    chip.lock.mkdir()
+    gone = [chip.net, chip.host/SLOT, chip.sdio/'mmc1:0001:1', chip.lock, tmp_path/'during']
+    (tmp_path/'during').write_text(''.join(f'mv "{path}" "{tmp_path}/gone-{i}"\n' for i, path in enumerate(gone)))
+    code, log = chip.connect()
+    assert code == 0 and log[:6] == ['killall', 'killall', 'PD01 output1', f'bind {SLOT}', 'ifconfig', 'wpa_supplicant']
+    assert chip.net.exists()
+
+
 def test_wifi_switched_off_while_the_chip_comes_back_starts_no_supplicant(tmp_path):
     chip = Chip(tmp_path)
     off(chip)

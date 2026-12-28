@@ -11,6 +11,7 @@ static struct {
     void *lcd;
 } dt __attribute__((section(".scratch")));
 int np_fade_frame(unsigned *fb, int x, int y, int w, int h); /* np_fade.c */
+int pane_fade_frame(unsigned *fb, int x, int y, int w, int h, int *rects); /* pane_fade.c */
 void *dither_lcd(void);
 void *dither_lcd(void) { return dt.lcd; } /* the screen's own lcd, once it has painted */
 
@@ -20,7 +21,8 @@ static int dither_end(void *lcd) {
         x1 = x + I(lcd, LCD_DIRTY + 8), y1 = y + I(lcd, LCD_DIRTY + 12);
     x = x < 0 ? 0 : x, y = y < 0 ? 0 : y;
     x1 = x1 > w ? w : x1, y1 = y1 > h ? h : y1;
-    if (fb && I(lcd, LCD_LINE_LENGTH) == 4 * w && x1 > x && y1 > y && !np_fade_frame(fb, x, y, x1 - x, y1 - y))
+    if (fb && I(lcd, LCD_LINE_LENGTH) == 4 * w && x1 > x && y1 > y && !np_fade_frame(fb, x, y, x1 - x, y1 - y) &&
+        !pane_fade_frame(fb, x, y, x1 - x, y1 - y, P(lcd, LCD_DIRTY_RECTS)))
         dither_rows(fb + y * w + x, (unsigned)w, x, y, x1 - x, y1 - y);
     return dt.end(lcd);
 }

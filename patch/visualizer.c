@@ -34,6 +34,7 @@ static struct {
     int style;
     int quiet; /* at rest (not playing, nothing heard), the style's name gone, as last ticked: its
                 * change repaints */
+    unsigned drawn; /* what stood round the moving part as the last tick drew it (around), 0: draw it again */
 #endif
 } vz __attribute__((section(".scratch")));
 
@@ -261,6 +262,24 @@ int visualizer_live(void) {
 
 /* What a frame repaints, the window's rows: the drawing and the line under it, never the dots. */
 #define VIS_ROWS { 0, 0, 375, 226 }
+/* ... and all that moves in each style, in the window: a frame repaints this alone while nothing round it has changed.
+ * The bars and their caps; the oscilloscope as ever, for its glow's joins spike far past the wave; both needles and arcs;
+ * the ring and its bars, 99 px and a round end from the middle. A stroke that starts in one of these ends in it. */
+static const rect_t moving[STYLES] = { { 26, 3, 323, 196 }, VIS_ROWS, { 50, 54, 276, 112 }, { 86, 0, 203, 202 } };
+/* What stands round it, hashed: the song's words, its cover and so its blur, the style. 0: it changes by itself (the
+ * style's name on its way out, a message). */
+static unsigned around(unsigned now) {
+    static const char *const words[] = { "scrlabel_title", "scrlabel_artist" };
+    unsigned key = (FNV_SEED ^ neo_cover_key()) * 16777619u;
+    if ((vz.named && now - vz.named <= 1500) || neo_message_up()) return 0;
+    for (int i = 0; i < 2; ++i) {
+        void *l = widget_lookup(vz.win, words[i], 1);
+        const unsigned *s = l ? widget_get_text(l) : 0;
+        for (int n = 0; s && s[n] && n < 160; ++n) key = (key ^ s[n]) * 16777619u;
+        key = (key ^ 0xb7u) * 16777619u;
+    }
+    return (key * 31 + (unsigned)vz.style) | 1;
+}
 /* Each 1000 / VIS_FPS ms while showing: the levels rise fast and fall at VIS_DECAY a second, a cap
  * holds VIS_HOLD_MS over each spectrum bar's peak, then falls under VIS_GRAVITY; the scope starts
  * on a rising zero crossing so the wave stands still; the VU needles integrate over 300 ms. With
@@ -301,6 +320,9 @@ static int tick(const void *unused) {
     vz.speed += ((rate ? 1.0f : 0.0f) - vz.speed) * (ease < 1 ? ease : 1);
     vz.turn += dt * vz.speed * (TAU / VIS_TURN_S);
     if (vz.turn >= TAU) vz.turn -= TAU;
+    unsigned stands = around(now);
+    if (stands && stands == vz.drawn) rows = moving[vz.style];
+    vz.drawn = stands;
     widget_invalidate_force(vz.win, &rows);
     return 8; /* RET_REPEAT */
 }
@@ -308,6 +330,7 @@ static int tick(const void *unused) {
 static void arm(void) {
     if (vz.timer || !showing()) return;
     vz.last = time_now_ms();
+    vz.drawn = 0;
     if (vz.last - vz.heard > 1500) vis_reset();
     vz.timer = timer_add(tick, 0, 1000 / VIS_FPS);
 }
@@ -503,9 +526,11 @@ void visualizer_paint(void *w, void *canvas) {
     vz.seen = 0;
     if (!P(canvas, CANVAS_LCD) || !(on_page() || (seen && x > -375 && x < 375))) return;
     arm();
+    if (x) vz.drawn = 0; /* a drag: all of it again once it is back in its place */
     if (window_manager_get_top_window(window_manager()) != vz.win || !g_backlight_status ||
         window_manager_is_animating(window_manager())) { /* under a closing window (the lock screen): paused,
                                                           * nothing else would paint it once that ends */
+        vz.drawn = 0;
         if (!vz.retry && on_page()) vz.retry = timer_add(look, 0, VIS_RETRY_MS);
         return;
     }

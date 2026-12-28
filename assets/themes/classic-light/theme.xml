@@ -33,7 +33,7 @@
   <colorScheme name="classic-blue" label="Classic Blue" base="cobalt" dark.sel.stops="#3f8ff6 0, #2271e0 20, #0a52bc 100" light.sel.stops="#3f8ff6 0, #2271e0 20, #0a52bc 100" dark.sel.text="#ffffff" light.sel.text="#ffffff"/>
   <colorScheme name="deep-ocean" label="Ocean" base="cobalt" dark.sel.stops="#2246b9 0, #1d3c9e 20, #183283 100" light.sel.stops="#17388f 0, #14307a 20, #112865 100" dark.sel.text="#ffffff" light.sel.text="#ffffff"/>
   <colorScheme name="skyline" label="Skyline" base="cobalt" dark.sel.stops="#e0f3ff 0, #9ad9ff 20, #54bfff 100" light.sel.stops="#83cefc 0, #8ed3fe 20, #62bff9 100" dark.sel.text="#111214" light.sel.text="#111214"/>
-  <colorScheme name="lagoon" label="Lagoon" base="tidal" dark.sel.stops="#00d7bb 0, #00b8a0 20, #009985 100" light.sel.stops="#00d7bb 0, #00b8a0 20, #009985 100" dark.sel.text="#111214" light.sel.text="#111214"/>
+  <colorScheme name="lagoon" label="Lagoon" base="tidal" dark.sel.stops="#00bfa6 0, #00a08b 20, #007f6e 100" light.sel.stops="#00bfa6 0, #00a08b 20, #007f6e 100" dark.sel.text="#ffffff" light.sel.text="#ffffff"/>
   <colorScheme name="emerald" label="Emerald" base="green" dark.sel.stops="#0e8a42 0, #0c7638 20, #0a622e 100" light.sel.stops="#0d7d3b 0, #0b6b32 20, #09592a 100" dark.sel.text="#ffffff" light.sel.text="#ffffff"/>
   <colorScheme name="lime" label="Lime" base="green" dark.sel.stops="#addd54 0, #9bd62f 20, #82b524 100" light.sel.stops="#addd54 0, #9bd62f 20, #82b524 100" dark.sel.text="#111214" light.sel.text="#111214"/>
   <colorScheme name="sunrise" label="Sunrise" base="champagne" dark.sel.stops="#ffd861 0, #ffcb2e 20, #fabc00 100" light.sel.stops="#ffd861 0, #ffcb2e 20, #fabc00 100" dark.sel.text="#111214" light.sel.text="#111214"/>

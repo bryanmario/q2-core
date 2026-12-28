@@ -8,7 +8,7 @@ from typing import TypeVar
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ZIP_SHA = 'e70d0d16e2bfc843f563287d3554c0f746eba31f4a74751b1353b80447ff656d'
 DEMO_SHA = '64f6ffbeb8690bda210f32c8d16204fe16bb80fe0b7c10c3926703ac7352b04a'
-VERSION = '1.9.8' # Q2 Core's own numbering (its base is Q2 Pod 1.8.8); major.minor.patch, single digits, shown as is (About and release tag)
+VERSION = '2.0.1' # Q2 Core's own numbering (its base is Q2 Pod 1.8.8); major.minor.patch, single digits, shown as is (About and release tag)
 BETA = 0  # a pre-release's beta number (1-9), 0 for the release itself
 REPO = 'bryanmario/q2-core'  # whose releases Network Update fetches (--update-repo) and release.py publishes
 # The updater's identity (firmware_v20.info and demo's version literal) must be 5 characters and
@@ -152,6 +152,8 @@ HOOKS = {
     'dialog_search_dialog_init': (0x4a00ec, 'ringnav_search_init', 'search_init'),
     # The sleep timer's switch as a row, under a set that hides its toolbar (navigation.c)
     'systemset_sleepshutdown_page_init': (0x4d18c4, 'ringnav_sleeptimer', 'sleeptimer'),
+    # Screen Off Time: a picker with Never as its last choice, in place of stock's page (navigation.c)
+    'systemset_lighttime_page_init': (0x4cb8d4, 'ringnav_lighttime', None),
     # Classic's Set Date and Set Time: the title and the selectors' changes, after stock's init (clock.c)
     'systemset_manualtime_page_init': (0x4cc93c, 'ringnav_manualtime', 'manualtime'),
     # its cover match: MusicBrainz/Cover Art Archive and iTunes candidates, then stock's Kugou search
@@ -333,7 +335,13 @@ BOOT_HOOK = (b'    /release/bin/demo &\n', f'''    (
     ) &
 '''.encode())
 # --logs only, for test builds: the crash log and what the startup video takes go to the card's Reports folder.
-CARD_LOGS = (b'        [ -f $c ] && mv -f $c $c.1  # kept on /mnt/data, one start back (CARD_LOGS)\n', f'''        [ -f $c ] && (
+CARD_LOGS = (b'        [ -f $c ] && mv -f $c $c.1  # kept on /mnt/data, one start back (CARD_LOGS)\n', f'''        [ -f $c.1 ] && (  # Q2 Core 2.0.1: the one a release kept inside, once
+            i=0
+            while [ $i -lt 60 ] && ! grep -q ' /mnt/mmc ' /proc/mounts; do usleep 500000; i=$((i+1)); done
+            grep -q ' /mnt/mmc ' /proc/mounts && mkdir -p /mnt/mmc/Reports || exit
+            cp $c.1 /mnt/mmc/Reports/q2-crash-before.log && sync && rm -f $c.1
+        ) &
+        [ -f $c ] && (
             i=0
             while [ $i -lt 60 ] && ! grep -q ' /mnt/mmc ' /proc/mounts; do usleep 500000; i=$((i+1)); done
             grep -q ' /mnt/mmc ' /proc/mounts || exit
@@ -468,6 +476,10 @@ def default_config(config):
     # A new player starts on New York (TIMEZONES[7]), not stock's Shanghai (22).
     check(config.count(b'\nTIMEZONE=22\n') == 1, 'Unexpected default config.ini time zone')
     config = config.replace(b'\nTIMEZONE=22\n', b'\nTIMEZONE=%d\n' % DEFAULT_ZONE)
+    # Auto Power Off starts at 10 minutes (navigation.c's apo page), not off: a player put down after its music stops
+    # is found with its battery. Only a first start's or a reset's config: one already saved stays as it is.
+    check(config.count(b'\nSAVEPOWERMODE=0\n') == 1, 'Unexpected default config.ini auto power off')
+    config = config.replace(b'\nSAVEPOWERMODE=0\n', b'\nSAVEPOWERMODE=4\n')
     return config if config.endswith(b'\n') else config + b'\n'
 # toolsSetRtcTime's command, with its padding; -u keeps the RTC in UTC. See docs/internals.md#clock.
 RTC_WRITE = (b'hwclock -w\0\0', b'hwclock -wu\0')
@@ -480,6 +492,9 @@ RTC_READ = (b'hwclock -s\0\0', b'hwclock -su\0')
 WIFI_LPS = (b'rtwpriv wlan0 pm_set lps=0\0', b'rtwpriv wlan0 pm_set lps=2\0')
 # Now Playing's info page: its one fill (0x53f798), a bal, becomes jal ringnav_np_info, which tidies the lines.
 NP_INFO_CALL = 0x540e28
+# ... and its 250 ms timer's (0x541330) one call of its update (0x540a28), a bal, becomes jal ringnav_np_tick, which
+# rests it while the screen is off.
+NP_TICK = 0x541360
 # Now Playing's A-B markers (0x53f5c4): its three calls of their x (0x53f4f8), each a bal, become jal ringnav_ab_x,
 # which puts them on Classic's bar as ipod_times fitted it to the track.
 AB_X_CALLS = (0x53f698, 0x53f714, 0x53f724)
@@ -622,6 +637,8 @@ PLAYER_COVER = (0x52178c, 0x0320f809)
 # stock_db_open, which sets a busy timeout on it, so stock's writers wait out playlist art's reader. Stock's own
 # PRAGMA auto_vacuum on the new connection (since V1.39) runs after it as before.
 STOCK_DB_OPEN = (0x5ccb34, 0x0320f809)
+# The QR code of About's serial number is written with a gray, c9c9c9, for its white (li $v0 at both): white.
+QR_WHITE = ((0x5ccd24, 0x2402ffc9, 0x2402ffff), (0x5ccd38, 0x2402c9c9, 0x2402ffff))
 # player_get_id3info's jalr strcpy of the parsed path (lw $t9 at 0x523088), which every fresh parse reaches
 # before Now Playing's lines, becomes jal ringnav_id3_path: a CUE track without sheet tags takes its file's.
 ID3_PATH = (0x523090, 0x0320f809)
@@ -1667,6 +1684,7 @@ FUNCTIONS = {
  'table_row_of': ('void *', 'void *'),  # the table row holding a widget, or 0
  'widget_dispatch_simple_event': ('int', 'void *, unsigned'),
  'scroll_view_set_offset': ('int', 'void *, int, int'),
+ 'slide_view_set_active_ex': ('int', 'void *, unsigned, int'),  # its page, with or without the slide (upnext.c)
  'scroll_view_scroll_to': ('int', 'void *, int, int, int'),
  'table_client_scroll_to': ('int', 'void *, int'),
  'table_client_get_virtual_h': ('int', 'void *'),
@@ -1761,6 +1779,7 @@ FUNCTIONS = {
  'music_nagvation_title': ('int', 'int'),  # Library -> Songs' load (navigation.c songs_load)
  'mclGetPlayM3uFlag': ('int', 'void'),  # stock ignores Folder Skip on an M3U (playback.c change_restarts)
  'config_playmode': ('int', 'int, int'),
+ 'config_lighttime': ('int', 'int'),  # Screen Off Time's choice, 0 to 5: set, saved, its countdown begun
  'toolsRandnum': ('int', 'int'),
  'widget_restack': ('int', 'void *, unsigned'),
  'widget_index_of': ('int', 'void *'),  # Centred Now Playing's column back in its place (np_lyrics.c np_full)
@@ -1965,7 +1984,7 @@ GLOBALS = ['tidal_albuminfo_thread_run', 'tidal_collection_thread_run',  # 2: a 
            'isFav_playing',  # Now Playing's heart on a 0xf1 track: 1 a favourite (tidal.c app_fav)
            'g_time_zone','g_playspeed_mode', 'g_time24h_flag', 'g_backlight_status', 'g_lockscreen_pageflag', 'g_testmode_flag',
            'g_keylock_flag', 'g_keylock_mode', 'albumcover_finishflag', 'g_screensaver_mode', 'g_output_way', 'g_standbyflag', 'g_savepower_mode',
-           'g_bluetoothflag', 'bt_linkstatus', 'g_btcoding', 'g_guideflag', 'g_poweroff_state', 'g_charge_state', 'g_lightness', 'g_usblink_status', 'bt__recv_pageflag',
+           'g_bluetoothflag', 'bt_linkstatus', 'bt_backlinkstatus', 'g_btcoding', 'g_guideflag', 'g_poweroff_state', 'g_charge_state', 'g_lightness', 'g_usblink_status', 'bt__recv_pageflag',
            'g_power_longkey', 'g_ingore_bootkey_flag', 'g_equalizer_flag', 'g_navbar_status', 'g_playcover_type',
            'g_keytone_flag', 'g_folder_layer', 'g_otg_status', 'g_delete_flag', 'g_volume', 'g_maxvolume',
            'g_po_status', 'g_bal_status',  # 3.5 mm and 4.4 mm jacks: 1 plugged (check_headset_status)
@@ -1973,6 +1992,7 @@ GLOBALS = ['tidal_albuminfo_thread_run', 'tidal_collection_thread_run',  # 2: a 
            'g_usbdac_chargeflag',  # USB mode's charge choice, which switch_charge_enable gets there
            'g_memory_play', 'g_carmode', 'g_carmode_state',  # In-Vehicle Mode (pod_click)
            'g_block_withoutphone_flag',  # Headphones Required (check_forbid_play_no_headset's switch)
+           'g_backlighttime_mode',  # Screen Off Time's choice
            'g_bigcovermode', 'g_foldercover_flag',  # Enlarged Album Art (1 on) and Folder Album Cover (pod_click)
            'g_headset_output',  # the output config_outputchannel sets: 0, 1 the jacks, 2 Bluetooth
            'g_usbmode',  # USB mode: 1 Audio and DAC, else USB Storage (usbmode_page_init)
@@ -1983,6 +2003,8 @@ GLOBALS = ['tidal_albuminfo_thread_run', 'tidal_collection_thread_run',  # 2: a 
            # AirPlay and DLNA, SyncLink (2: over Wi-Fi) and its session, Wi-Fi transfer and a pending time sync
            'g_wififlag', 'wifi_initstatus', 'wifi_connectstatus', 'wifi_searchtime', 'g_airplayflag', 'g_dlnaflag',
            'g_synclinkflag', 'g_syncLink_status', 'g_wifitransport_flag', 'g_syncnettime_flag',
+           # Now Playing's one-shots for its timer (ringnav_np_tick): a song change, a refresh, the cover thread's finish
+           'g_autochange_flag', 'g_forcerefresh_flag', 'g_playcover_finishflag',
            'g_allselect_flag']  # a multi-select page's select-all picture: 1 with every row ticked (scan_folders.c)
 # Audited stock browsing state, deque pointers, art locks, the status bar widget
 # (system_bar_init stores it), the playing cover's track path and the playing track's tags as
@@ -1993,6 +2015,7 @@ CONTEXT_DATA = {'bt_showcoding': 4, 'g_memory_info': 3476, 'g_folder_path': 1024
                 'p_deque_playlist': 4, 'p_deque_showlist': 4, 'tools_pdeq_directory': 4, 'mcl_pdeqplaylist': 4,
                 'parse_cover_mutex': 24, 'g_playcover_mutex': 24, 'system_bar': 4, 'g_lastcover_url': 1024,
                 'g_dacoff_time': 4, 'p_vector_select_record': 4,
+                'g_repeatinfo': 16,  # A-B Repeat: its first byte 1 while on (sound_effects.c player_dark)
                 'g_play_id3_info': 2716,
                 # Artists' source (PLAYSET ARTISTTYPE, the artist page's switch: 1 album artist);
                 # the battery level (0-100) and the charger's state (1, 2 charging), get_battery_capacity's
@@ -2059,7 +2082,7 @@ FLAGS = ['--target=mipsel-linux-gnu','-march=mips32r2','-mabi=32','-mfp64',
          '-Wshadow','-Wimplicit-int-conversion','-Wconditional-uninitialized','-Wmissing-variable-declarations',
          '-Wvla','-Wundef']
 # navigation.c and the files split out of it (patch/navigation.h), each its own object, linked in this order.
-NAVIGATION = ['wifi_chip.c', 'wifi_transfer.c', 'library_scan.c', 'scan_subfolder.c', 'navigation.c', 'dlna.c', 'theme_engine.c', 'playlists.c', 'classic_pages.c', 'home.c', 'np_bar.c', 'volume.c', 'system.c', 'bootanim.c', 'usb_charge.c', 'usb_page.c', 'dither.c', 'neo_glass.c', 'tags.c', 'library_lists.c', 'durations.c', 'script.c', 'coverflow_position.c', 'ratings.c', 'scan_folders.c', 'folder_delete.c', 'battery.c', 'np_lyrics.c', 'quick_settings.c', 'clock.c', 'btmeta.c', 'queue_menu.c', 'np_more.c', 'core_more.c', 'search.c', 'mix.c', 'autoplay.c', 'foryou.c', 'neo.c', 'neo_pages.c', 'folder_count.c', 'np_fade.c', 'glide.c', 'goodbye.c', 'rowpics.c', 'wifi_rows.c', 'sound_effects.c', 'playlist_repair.c', 'song_moves.c']
+NAVIGATION = ['wifi_chip.c', 'wifi_transfer.c', 'library_scan.c', 'scan_subfolder.c', 'navigation.c', 'dlna.c', 'theme_engine.c', 'playlists.c', 'classic_pages.c', 'home.c', 'np_bar.c', 'volume.c', 'system.c', 'bootanim.c', 'usb_charge.c', 'usb_page.c', 'dither.c', 'neo_glass.c', 'tags.c', 'library_lists.c', 'durations.c', 'script.c', 'coverflow_position.c', 'ratings.c', 'scan_folders.c', 'folder_delete.c', 'battery.c', 'np_lyrics.c', 'quick_settings.c', 'clock.c', 'btmeta.c', 'queue_menu.c', 'np_more.c', 'core_more.c', 'search.c', 'mix.c', 'autoplay.c', 'foryou.c', 'neo.c', 'neo_pages.c', 'folder_count.c', 'np_fade.c', 'pane_fade.c', 'glide.c', 'goodbye.c', 'rowpics.c', 'wifi_rows.c', 'sound_effects.c', 'playlist_repair.c', 'song_moves.c']
 
 def compile_payload(out):  # pragma: no mutate block
     """Compile and link the payload."""
@@ -2292,10 +2315,11 @@ on)
 esac
 '''.encode()
 WIFI_CONNECT = 'usr/bin/wifi_connect.sh'
-# The chip's Wi-Fi side comes back first when q2wlan has it off. WLAN_WANT goes if Wi-Fi is switched off again meanwhile
+# The chip's Wi-Fi side comes back first when q2wlan has it off, or is just switching it off (its lock: wlan0 is still
+# there then, and q2wlan on waits for the lock). WLAN_WANT goes if Wi-Fi is switched off again meanwhile
 # (patch/wifi_chip.c): stock's off has then already killed the supplicant, so none may start after it.
 WLAN_WANT = '/tmp/q2-wlan.want'
-WPA_HOOK = (b'\tifconfig $INTERFACE up\n\twpa_supplicant -Dnl80211 -i$INTERFACE -c$WPA_CONF -B\n', f'''\t[ -e /sys/class/net/$INTERFACE ] || {{
+WPA_HOOK = (b'\tifconfig $INTERFACE up\n\twpa_supplicant -Dnl80211 -i$INTERFACE -c$WPA_CONF -B\n', f'''\t[ -e /sys/class/net/$INTERFACE ] && [ ! -e /tmp/q2-wlan.lock ] || {{
 \t\t: > {WLAN_WANT}
 \t\t/usr/bin/q2wlan on
 \t\t[ -e {WLAN_WANT} ] || exit 0
@@ -2742,6 +2766,8 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False, logs=Fals
                jal(ps['ringnav_song_art']), "a Songs row's cover, decoded once")
     patch_word(patched, NP_INFO_CALL, branch(0x04110000, NP_INFO_CALL, PRIVATE_FUNCTIONS['np_info']),
                jal(ps['ringnav_np_info']), "Now Playing's info lines")
+    patch_word(patched, NP_TICK, branch(0x04110000, NP_TICK, 0x540a28), jal(ps['ringnav_np_tick']),
+               "Now Playing's timer, resting in the dark")
     for site in AB_X_CALLS:
         patch_word(patched, site, branch(0x04110000, site, PRIVATE_FUNCTIONS['ab_x']),
                    jal(ps['ringnav_ab_x']), "A-B markers on Classic's fitted bar")
@@ -2783,6 +2809,7 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False, logs=Fals
     patch_word(patched, 0x4f9d9c, 0x1000fbf0, 0x1000fbef, 'folder cover completion key')
     # Q2 Core 1.1: Recently Played keeps 150 songs. addPlayRecord drops the oldest once
     # recentplay holds 100 (slti v0, v0, 100); Recently Added's query (RECENT_ADDED) shows 150 too.
+    for at, old, new in QR_WHITE: patch_word(patched, at, old, new, "the serial's QR in white")
     patch_word(patched, 0x50f4ec, 0x28420064, 0x28420096, 'Recently Played keeps 150')
     # Pin added private entry points as well as every replaced instruction, and the stock bitmap,
     # canvas and slide_menu entries Coverflow's depth renderer calls (docs/internals.md#coverflow-depth).

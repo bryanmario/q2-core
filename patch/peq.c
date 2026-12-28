@@ -569,15 +569,19 @@ static void stereo(peq_engine *e, const int *list, int n, float *audio, unsigned
     }
 }
 
+peq_block *peq_simd;
+
 /* A steady block (no ramp, no update waiting): unless a listed band is at identity (draining to
  * rest, or a one-channel band past Nyquist), sample()'s tests answer the same all block, so each
  * channel runs its own bands over the block instead. 0: sample() runs it.
  * ponytail: a one-channel band at or above half the rate (a stream at 40 kHz or less) stays listed
  * at identity, so its preset takes sample() every block; skipping an identity band with no memory
  * here, as sample() does, would lift it.
- * ponytail: mono, more than two channels and a preset with a one-channel band take the loop below,
- * which waits on each multiply and add in turn, about 80% more time a sample than stereo(); give
- * each channel stereo()'s runs, two bands a pass, if such music is common. */
+ * Two channels go to the SIMD unit first (peq_msa.c), one-channel bands included; stereo() is for
+ * a player without it.
+ * ponytail: mono, more than two channels and, without that unit, a preset with a one-channel band
+ * take the loop below, which waits on each multiply and add in turn, about 80% more time a sample
+ * than stereo(); give each channel stereo()'s runs, two bands a pass, if such music is common. */
 static int steady(peq_engine *e, const int *list, int n, float *audio, unsigned frames,
                   int channels) {
     int both = channels == 2;
@@ -585,6 +589,7 @@ static int steady(peq_engine *e, const int *list, int n, float *audio, unsigned 
         if (identity(&e->c[list[k]])) return 0;
         both &= !e->only[list[k]];
     }
+    if (channels == 2 && peq_simd && peq_simd(e, list, n, audio, frames)) return 1;
     if (both) return stereo(e, list, n, audio, frames), 1;
     for (int ch = 0; ch < channels; ++ch) {
         const peq_coeff *c[PEQ_BANDS];
@@ -607,6 +612,24 @@ static int steady(peq_engine *e, const int *list, int n, float *audio, unsigned 
     return 1;
 }
 
+/* Whether memory held for old starts c nearer to its own than rest does. Each is judged by the
+ * memory a steady input of 1 leaves in it: a wrong start rings in c's resonance, the two numbers'
+ * sum the more, the lower its frequency w. Filters more than an octave apart never match, as what
+ * old held of its own band means nothing to c. */
+static int carries(const peq_coeff *c, const peq_coeff *old) {
+    double z[2][2], d[2];
+    for (int k = 0; k < 2; ++k) {
+        const peq_coeff *f = k ? old : c;
+        d[k] = 1 + f->a1 + f->a2; /* about w squared */
+        double y = (f->b0 + f->b1 + f->b2) / d[k];
+        z[k][0] = y - f->b0, z[k][1] = f->b2 - f->a2 * y;
+    }
+    if (d[0] > 4 * d[1] || d[1] > 4 * d[0]) return 0;
+    double w = __builtin_sqrt(d[0]), e0 = z[1][0] - z[0][0], e1 = z[1][1] - z[0][1];
+    return __builtin_fabs(e0) * w + __builtin_fabs(e0 + e1) <=
+           __builtin_fabs(z[0][0]) * w + __builtin_fabs(z[0][0] + z[0][1]);
+}
+
 void peq_process(peq_dsp *d, float *audio, unsigned frames) {
     if (!audio || d->channels < 1 || d->channels > PEQ_CHANNELS) return;
     if (d->current.bypass && !d->ramp && !d->waiting)
@@ -621,13 +644,18 @@ void peq_process(peq_dsp *d, float *audio, unsigned frames) {
             d->next = d->pending;
             d->waiting = 0;
             d->ramp = d->ramp_length;
-            /* Carry filter memory over so unchanged bands and preamp-only edits crossfade without a
-             * transient. */
-            if (!d->current.bypass) memcpy(d->next.z, d->current.z, sizeof(d->next.z));
-            /* Bands dropped from the end still run until their carried memory drains. */
-            for (int b = d->next.used; b < d->current.used; ++b)
-                for (int ch = 0; ch < PEQ_CHANNELS; ++ch)
-                    if (d->next.z[ch][b][0] || d->next.z[ch][b][1]) d->next.used = b + 1;
+            /* Carry each band's memory over, so unchanged bands and preamp-only edits cross over
+             * without a transient, one adjusted a little (a gain step) with hardly any, and one
+             * switched off drains what it holds. Where another filter took its place, start from
+             * rest under the fade: a treble band's memory in a bass band is a thump. */
+            for (int b = 0; !d->current.bypass && b < d->current.used; ++b) {
+                if (!identity(&d->next.c[b]) && !carries(&d->next.c[b], &d->current.c[b])) continue;
+                for (int ch = 0; ch < d->channels; ++ch) {
+                    const double *z = d->current.z[ch][b];
+                    memcpy(d->next.z[ch][b], z, sizeof d->next.z[ch][b]);
+                    if (b >= d->next.used && (z[0] || z[1])) d->next.used = b + 1;
+                }
+            }
             nn = live(&d->next, nxt);
         }
         for (int ch = 0; ch < d->channels; ++ch, ++audio) {
@@ -640,8 +668,8 @@ void peq_process(peq_dsp *d, float *audio, unsigned frames) {
                 double mix = (double)(d->ramp_length - d->ramp + 1) / d->ramp_length;
                 y += (wet - y) * mix;
             }
-            /* Keep float headroom for downstream volume; the output converter owns full-scale
-             * clipping. */
+            /* Keep float headroom: the player eases down what the volume after this leaves over full
+             * scale (peq_player.c eq_limit). */
             *audio = (float)y;
         }
         /* NOLINTNEXTLINE(clang-analyzer-unix.cstring.UninitializedRead): only cur[0..nc) is read */

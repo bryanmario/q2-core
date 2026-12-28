@@ -122,17 +122,29 @@ static void un_show(unsigned row) {
  * plays at once. */
 #define UN_SPIN_QUIET_MS 1200
 int wheel_spun_within(unsigned ms); /* navigation.c */
+/* Q2 Core 1.9.9: the picked song is seen playing: Now Playing in front, on its first page (it came back on the menu Up
+ * Next was opened from), and opened where Up Next lay over another page. */
+static void un_playing(void) {
+    static const int context[4] = { 0, 0, 0xff, 2 }; /* as playback_np */
+    if (!st.np_win || window_manager_get_top_window(window_manager()) != st.np_win)
+        navigator_switch_to_with_context("playing_page", context, 0);
+    if (st.np_slide && widget_get_prop_int(st.np_slide, "value", 0)) slide_view_set_active_ex(st.np_slide, 0, 0);
+}
 static int un_play(void *ctx, void *event) {
     if (wheel_spun_within(UN_SPIN_QUIET_MS)) return 0;
     void *q = P(mcl_pdeqplaylist, 0);
     unsigned row = (unsigned)(long)ctx, at = row < un.n ? un.idx[row] : ~0u;
     int keeps = row == un.cur || (q && playback_keeps(q, (int)at));
-    if (!keeps && q && at < deque_size(q) && !check_forbid_play_no_headset(0)) {
+    int plays = !keeps && q && at < deque_size(q) && !check_forbid_play_no_headset(0);
+    np_fade_keep(); /* the list fades into it (np_fade.c) */
+    if (plays) {
         if (row < un.cur) playback_pick(at);
         press_stamp(), player_start_queue((int)at);
     }
     navigator_back();
     if (keeps) playback_np();
+    if (keeps || plays) un_playing();
+    np_fade_show(plays);
     return 0;
 }
 /* Its text box ends at end, starting dx further right (a moving row's indent). */
@@ -196,7 +208,7 @@ static void un_lead(void) {
     scroll_view_set_offset(un.view, 0, top > most ? most < 0 ? 0 : most : top);
 }
 void up_next(int (*keyup)(void *, void *)) {
-    if (un.page || !(un.page = page_open("upnext_page", un_closed, keyup))) return;
+    if (!page_free(un.page, un_closed) || !(un.page = page_open("upnext_page", un_closed, keyup))) return;
     un_fill(-1);
     un_lead();
 }

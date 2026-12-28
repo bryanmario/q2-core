@@ -8,8 +8,8 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]/'tools'))
 from build import segments  # noqa: E402
 from unicorn import Uc, UC_ARCH_MIPS, UC_MODE_MIPS32, UC_MODE_LITTLE_ENDIAN  # noqa: E402
-from unicorn.mips_const import (UC_CPU_MIPS32_24KF, UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2,  # noqa: E402
-                                UC_MIPS_REG_A3, UC_MIPS_REG_CP0_STATUS, UC_MIPS_REG_RA, UC_MIPS_REG_SP, UC_MIPS_REG_V0)
+from unicorn.mips_const import (UC_CPU_MIPS32_24KF, UC_CPU_MIPS32_P5600, UC_MIPS_REG_A0, UC_MIPS_REG_A1,  # noqa: E402
+                                UC_MIPS_REG_A2, UC_MIPS_REG_A3, UC_MIPS_REG_CP0_STATUS, UC_MIPS_REG_RA, UC_MIPS_REG_SP, UC_MIPS_REG_V0)
 
 # The player runners' (xfade_player.py, bt_resample.py) return address, import stubs, heap and stack top.
 DONE, STUBS, HEAP, STACK = 0x2000000, 0x2800000, 0x3000000, 0x40f0000
@@ -55,14 +55,18 @@ def word(u, address, value): u.mem_write(address, struct.pack('<I', value & 0xff
 def read(u, address): return struct.unpack('<I', u.mem_read(address, 4))[0]
 
 
-def player(raw):
-    """The built hciplayer on a 24KF with its FPU on (CU1, FR), and DONE, STUBS, HEAP and the stack mapped."""
+def player(raw, simd=False):
+    """The built hciplayer on a 24KF with its FPU on (CU1, FR), and DONE, STUBS, HEAP and the stack mapped. simd: on a
+    P5600, its MSA unit on too."""
     u = Uc(UC_ARCH_MIPS, UC_MODE_MIPS32 | UC_MODE_LITTLE_ENDIAN)
-    u.ctl_set_cpu_model(UC_CPU_MIPS32_24KF)
+    u.ctl_set_cpu_model(UC_CPU_MIPS32_P5600 if simd else UC_CPU_MIPS32_24KF)
     load_elf(u, raw)
     for base, size in ((DONE, 0x10000), (STUBS, 0x1000), (HEAP, 0x1000000), (STACK - 0xf0000, 0x100000)):
         u.mem_map(base, size)
     u.reg_write(UC_MIPS_REG_CP0_STATUS, u.reg_read(UC_MIPS_REG_CP0_STATUS) | 1 << 29 | 1 << 26)  # CU1, FR
+    if simd:  # Config5's MSAEn: mfc0 $t0, $16, 5; lui $t1, 0x800; or $t0, $t0, $t1; mtc0 $t0, $16, 5; jr $ra; nop
+        u.mem_write(DONE + 0x100, struct.pack('<6I', 0x40088005, 0x3c090800, 0x01094025, 0x40888005, 0x03e00008, 0))
+        call(u, DONE + 0x100)
     return u
 
 

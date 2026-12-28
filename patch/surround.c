@@ -1,13 +1,18 @@
-/* Real Surround Sound (Q2 Core 1.9.0), Q2 Pod's Realistic Surround. Joe0Bloggs' four speaker-to-ear responses, as used in JamesDSP
+/* Real Surround Sound (Q2 Core 1.9.0), Q2 Pod's Realistic Surround. Changed for Q2 Core, December 2026.
+ * Joe0Bloggs' four speaker-to-ear responses, as used in JamesDSP
  * (assets/surround/surround-notice.txt). One stereo FFT per direction per block, with
- * the long impulse split into blocks so we can use the whole recording without waiting
- * for a block of future samples. No allocation or file access in steady playback. */
+ * the impulse split into blocks so we can use all of it without waiting
+ * for a block of future samples. No allocation or file access in steady playback.
+ *
+ * The room is tools/surround_room.py's (2026-12-27), made from that recording: its first 171 ms, which hold 99.9% of
+ * it, with the direct sound and the bass timing made alike at the two ears. A quarter of the blocks to add up. */
 #include "peq.h"
 
 enum {
     BLOCK = 2048,
     N = 2 * BLOCK,
-    PARTS = 32768 / BLOCK,
+    FRAMES = 8192, /* either file's length (surround_room.py FRAMES): the room's 171 ms at 48 kHz; at 44.1, zeros after it */
+    PARTS = FRAMES / BLOCK,
     BINS = BLOCK / 4 + 1,
     EARLY = BLOCK / 4,
     SHORT_BINS = EARLY / 4 + 1,
@@ -103,7 +108,8 @@ struct surround {
     /* Room output, also the four-channel WAVE buffer at open. Leave space for
      * the last reconstructed group and a partial vector. */
     float samples[2 * (HIGH_BLOCK + MAX_FACTOR + 2)];
-    int wet;
+    int wet;    /* frames of the fade in the output; below 0, how many more until it starts */
+    int rising; /* room frames whose way in is still below full */
     float peak, release;
     unsigned factor;  /* native frames per room frame */
     high_rate high[]; /* only allocated above 48 kHz */
@@ -331,7 +337,7 @@ static unsigned direct_frame(int rate) { return rate == 44100 ? 19 : 20; }
 /* Only the two fixed IEEE float WAVE files in the read-only firmware.
  * A missing or short file leaves the input alone. */
 static int load(struct surround *s, int fd, int rate) {
-    unsigned header[14], frames = rate == 44100 ? 30106 : 32768;
+    unsigned header[14], frames = FRAMES;
     if (read(fd, header, sizeof header) != sizeof header || memcmp(header, "RIFF", 4) ||
         memcmp(header + 2, "WAVEfmt ", 8) || header[4] != 16 || header[5] != 0x00040003 ||
         header[6] != (unsigned)rate || header[8] != 0x00200010 || memcmp(header + 12, "data", 4) ||
@@ -339,8 +345,9 @@ static int load(struct surround *s, int fd, int rate) {
         return 0;
     prepare(s);
     /* The same recording has more samples to add up at 48 kHz, 0.74 dB louder. Match the
-     * quieter 44.1 kHz, so that the limiter never has more to do. */
-    float gain = 44100.0f / rate;
+     * quieter 44.1 kHz, so that the limiter never has more to do. And 4 dB down in all: the walls add to the song's
+     * peaks, and at its full level a loud record kept the limiter working all the time. */
+    float gain = 0.631f * 44100 / rate;
     /* The four short partitions occupy the space after the long ones. */
     s->room.h = s->h;
     s->room.history = s->history;
@@ -412,13 +419,21 @@ static struct surround *start(int rate) {
 }
 
 static void clean(float *in, const float *a, unsigned n) {
-    /* Clear NaNs and infinities before they can poison the whole response. */
+    /* Clear NaNs and infinities before they can poison the whole response. And anything under -200 dB (1e-10): an EQ
+     * leaves about -590 dB after a song's last sound (peq.c biquad's flush), which the transforms' near-zero rotations
+     * and the room's quietest bins multiply into numbers too small for a float, block after block of the silence. Stock
+     * sets the scalar unit to round those to zero (FCSR's FS, hciplayer 0x423a48); nothing sets the SIMD unit, where
+     * the kernel ends a program that asks for help with one (docs/internals.md). With true zeros in, none arise. */
     unsigned i = 0;
     for (; i + 4 <= 2 * n; i += 4) {
-        words v = (words)LOAD(a + i);
-        STORE(in + i, (four)(v & ((v & 0x7f800000) != 0x7f800000)));
+        words v = (words)LOAD(a + i), size = v & 0x7fffffff;
+        STORE(in + i, (four)(v & (size < 0x7f800000) & (size >= 0x2edbe6ff)));
     }
-    for (; i < 2 * n; ++i) in[i] = __builtin_isfinite(a[i]) ? a[i] : 0;
+    for (; i < 2 * n; ++i) { /* by its bits, as above: comparing a float too small for one is itself such a step */
+        typedef int __attribute__((may_alias)) bits;
+        int size = *(const bits *)&a[i] & 0x7fffffff;
+        in[i] = size < 0x7f800000 && size >= 0x2edbe6ff ? a[i] : 0;
+    }
 }
 
 static inline void interleave(float *a, four l, four r) {
@@ -482,10 +497,15 @@ static void convolve(struct surround *s, bank *b, const float *input, float *out
  * first 2048 taps into short partitions. Everything later can wait until the whole
  * input block is ready. The short and long partitions end together, so the two
  * transforms can also share the sum from past partitions. */
-static void room(struct surround *s, const float *in, float *out, unsigned n) {
+static void room(struct surround *s, const float *in, float *out, unsigned n, int rise) {
     unsigned at = s->have;
     if (!at && n < BLOCK) memset(s->input + 2 * n, 0, 8 * (BLOCK - n));
     clean(s->input + 2 * at, in, n);
+    /* Turned on in the middle of a wave: its cut edge would come back as a tick from every wall. */
+    for (float *v = s->input + 2 * at, *end = v + 2 * n; s->rising && v < end; v += 2, --s->rising) {
+        float part = s->rising < rise ? 1 - (float)s->rising / rise : 0;
+        v[0] *= part, v[1] *= part;
+    }
     s->have = (at + n) % BLOCK;
     if (s->factor == 1) {
         convolve(s, &s->room, s->input, out, BLOCK, at, n);
@@ -530,6 +550,9 @@ static float *reduce_rate(halfband *restrict f, const float *restrict x, unsigne
         STORE(f->odd + 4 * k + 2 * i, __builtin_shufflevector(u, v, 0, 1, 4, 5));
         STORE(f->even + 2 * k + 2 * i, __builtin_shufflevector(u, v, 2, 3, 6, 7));
     }
+    /* The rest of the last group of 32 is worked out too and ignored: left as the last call's ignored results, it went
+     * round through the taps, read after read of a silence, down through numbers too small for a float. */
+    memset(f->odd + 4 * k + 2 * n, 0, 4 * (-2 * n & 63));
     interpolate(f, f->odd + 2, lo, n);
     for (unsigned i = 0; i < n; i += 2)
         STORE(lo + 2 * i, (LOAD(f->even + 2 * i) + LOAD(lo + 2 * i)) * 0.5f);
@@ -541,6 +564,7 @@ static float *reduce_rate(halfband *restrict f, const float *restrict x, unsigne
 /* The even frame passes through the centre tap, the odd one is interpolated. */
 static void expand_rate(halfband *restrict f, float *restrict x, unsigned n) {
     float *v = f->odd + 4 * f->k; /* reuse the space after the input history */
+    memset(f->low + 4 * f->k + 2 * n, 0, 4 * (-2 * n & 63)); /* as reduce_rate's */
     interpolate(f, f->low + 2, v, n);
     for (unsigned i = 0; i < n; i += 2) {
         four even = LOAD(f->low + 2 * (i + f->k)), odd = LOAD(v + 2 * i);
@@ -571,7 +595,7 @@ static void high_reset(struct surround *s, int base) {
 
 /* One room sample returns factor frames. Keep up to factor-1 for the next call,
  * so an odd decoder read neither drops samples nor moves the filter phase. */
-static void high_run(struct surround *s, const float *a, unsigned n) {
+static void high_run(struct surround *s, const float *a, unsigned n, int rise) {
     high_rate *h = s->high;
     float *in = h->dry + 2 * h->delay;
     clean(in, a, n);
@@ -580,7 +604,7 @@ static void high_run(struct surround *s, const float *a, unsigned n) {
         /* End the first group at the next frame due. The dry delay holds the prefix. */
         float *p = in + 2 * (h->pending + 1) - 2 * s->factor;
         for (unsigned i = h->levels; i--;) p = reduce_rate(&h->filter[i], p, count << i);
-        room(s, p, p, count);
+        room(s, p, p, count, rise);
         for (unsigned i = 0; i < h->levels; ++i) {
             halfband *next = &h->filter[i + 1];
             float *out = i + 1 == h->levels ? s->samples + 2 * h->pending : next->low + 4 * next->k;
@@ -615,12 +639,18 @@ static inline int above_limit(four l, four r) {
 #endif
 }
 
-/* The room on a block, in place. Turned on or off while a song plays it fades over 20 ms; a new song or a seek starts
- * with the choice as it is. Off and faded out, the room is freed. */
-void surround_run(surround_dsp *d, float *a, unsigned frames, int on) {
-    int fade = d->rate / 50;
+/* The room on a block, in place. Turned on or off while a song plays it fades over 20 ms, on once the music going into it
+ * has risen over 5 ms (from when the cut edge is through a high rate's filters), the song playing as it was until then; a
+ * new song or a seek starts with the choice as it is. Off and faded out, the room is freed. */
+static __attribute__((noinline)) void run(surround_dsp *d, float *a, unsigned frames, int on) {
+    int fade = d->rate / 50, rise = d->rate / 200;
     struct surround *s = d->room;
     if (!s || !d->started) {
+        if (s && !on) { /* a seek or a new song while it fades out: the song as it is, at once, not the room back at full */
+            free(s);
+            d->room = 0;
+            return;
+        }
         if (!s) s = d->room = start(d->rate);
         if (!s) {
             d->unavailable = 1;
@@ -629,8 +659,10 @@ void surround_run(surround_dsp *d, float *a, unsigned frames, int on) {
         clear(&s->room);
         s->have = 0;
         s->peak = 0;
-        s->wet = d->started ? 0 : fade;
         if (s->factor > 1) high_reset(s, d->rate / (int)s->factor);
+        int wait = rise + (s->factor > 1 ? (int)s->high->delay : 0);
+        s->wet = d->started ? -wait : fade;
+        s->rising = d->started ? wait / (int)s->factor : 0;
     }
     high_rate *h = s->factor > 1 ? s->high : 0;
     while (frames) {
@@ -641,9 +673,9 @@ void surround_run(surround_dsp *d, float *a, unsigned frames, int on) {
         }
         if (n > frames) n = frames;
         if (h)
-            high_run(s, a, n);
+            high_run(s, a, n, rise / (int)s->factor);
         else
-            room(s, a, s->samples, n);
+            room(s, a, s->samples, n, rise);
         unsigned i = 0;
         if (on && s->wet == fade && !s->peak) {
             for (; i + 4 <= n; i += 4, a += 8) {
@@ -666,7 +698,9 @@ void surround_run(surround_dsp *d, float *a, unsigned frames, int on) {
             limit(s, &l, &r);
             if (on && s->wet == fade) {
                 a[0] = l, a[1] = r;
-            } else if (s->wet || on) {
+            } else if (on && s->wet < 0) {
+                ++s->wet;
+            } else if (s->wet > 0 || on) {
                 s->wet += on ? 1 : -1;
                 float mix = (float)s->wet / fade;
                 if (!__builtin_isfinite(a[0])) a[0] = 0;
@@ -676,7 +710,7 @@ void surround_run(surround_dsp *d, float *a, unsigned frames, int on) {
             }
         }
         frames -= n;
-        if (!on && !s->wet) {
+        if (!on && s->wet <= 0) {
             free(s);
             d->room = 0;
             return;
@@ -686,4 +720,22 @@ void surround_run(surround_dsp *d, float *a, unsigned frames, int on) {
             if (h->pending) memmove(s->samples, s->samples + 2 * n, 8 * h->pending);
         }
     }
+}
+
+/* While the room works, the SIMD unit rounds a result too small for a float to zero and reads one as zero (MSACSR's FS,
+ * bit 24), as stock has the scalar unit do from its start (clean's comment). clean's floor keeps such numbers from
+ * arising at a song's end; this covers what it can't, a steady sound in one channel just over the floor among them,
+ * whose products with the room's quietest bins still fall under. The word goes back as it was: the EQ's own SIMD code
+ * (peq_msa.c) reads it. The bit is the architecture's but optional in it (where a unit lacks it, the write is ignored
+ * and clean's floor is all there is). Not checked on a Q2, neither that its unit has the bit nor that it asks for help
+ * at all: the emulators model the bit and never the asking. noinline, so the room's work stays between the two. */
+void surround_run(surround_dsp *d, float *a, unsigned frames, int on) {
+#ifdef __mips_msa
+    int was = __builtin_msa_cfcmsa(1);
+    __builtin_msa_ctcmsa(1, was | 1 << 24);
+#endif
+    run(d, a, frames, on);
+#ifdef __mips_msa
+    __builtin_msa_ctcmsa(1, was);
+#endif
 }

@@ -243,6 +243,7 @@ int cf_floor(float x);
 int cf_round(float x);
 float cf_smooth(float x);
 void spin_render(unsigned *d, int pitch, int side, const unsigned *tex, float angle);
+void spin_screen(unsigned *fb, int pitch, int x, int y, int side, const unsigned *tex, float angle);
 extern volatile unsigned art_refused; /* pictures kept from stock: ffmpeg makes them (song_thumb.c too) */
 #ifndef PEQ_HOST
 extern int stock_png_thumb_trampoline(const char *, const char *, int, int),

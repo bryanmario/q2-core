@@ -346,6 +346,9 @@ static void qm_goto(void *r, int album) {
         album = 0;
     } else if (album && coverflow_goto_cover(r))
         return;
+    /* A song played from an artist's page has it still open under Now Playing. One at a time, as stock's More does
+     * (MORE_ARTIST_CLOSE): closed after the next one's init, it frees that one's strings, which then frees them again. */
+    if (!album && navigator_window_is_exist("artistinfo_page")) navigator_close("artistinfo_page");
     memcpy(qm.qm_classinfo, info, sizeof qm.qm_classinfo);
     if (album) {
         info[9] = 0;
@@ -1102,7 +1105,10 @@ int qm_playing(int what) {
     qm.qm_hash = rec_hash(r);
     qm.qm_queue_hash = queue_hash(q);
     qm.qm_action = acts[what];
+    int fades = what >= 1 && what <= 3; /* Cover Flow and Up Next: into them and back (np_fade.c) */
+    if (fades) np_fade_keep();
     qm_do();
+    if (fades) np_fade_show(0);
     return 1;
 }
 

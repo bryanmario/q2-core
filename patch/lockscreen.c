@@ -14,6 +14,7 @@ int hide_sys(void); /* navigation.c: Hide System Files */
 extern int ringnav_wm_paint(void *wm); /* navigation.c: window_manager_paint's leaf */
 extern const char *now_tag(void *r, int field);
 extern const int *clock_now(int *buf); /* theme_engine.c: the local time, a struct tm */
+void *dither_lcd(void); /* dither.c */
 
 /* SYSSET SCREENSAVERPATH with Wallpaper off. It is no file: nothing is drawn but the clock. Until 1.9.2 there were
  * drawn pictures too, named as it is. */
@@ -56,6 +57,10 @@ static struct {
     void *veil;
     unsigned fade_timer, fade_at;
     int fade, turned;
+    /* the shine as the screen holds it (ls_shine_at), the slider's words' width, and 1: draw the whole slider next */
+    int shine, words_w, whole;
+    void *held; /* the picture, while stock paints it for nothing (lockscreen_under), and the clip it gets back */
+    int clip[4];
 } lk __attribute__((section(".scratch")));
 
 /* Only stock's two wallpaper validation calls use this; ordinary missing files still fail. */
@@ -300,9 +305,11 @@ static void ls_clock(void) {
 }
 
 /* The song's own words: the title and the artist as stock wrote them, the album, how far in and its place in the
- * queue. 1 when the first three are not those shown. */
+ * queue. LS_NEW when the first three are not those shown, LS_MOVED when the time or the place is not. */
+enum { LS_NEW = 1, LS_MOVED };
 static int ls_song(void) {
-    char had[300];
+    char had[300], at[sizeof lk.at], place[sizeof lk.place];
+    int moved;
     void *q = P(mcl_pdeqplaylist, 0);
     unsigned n = q ? deque_size(q) : 0, pos = (unsigned)I(MCL_POS, 0), words = FNV_SEED;
     void *r = pos < n ? deque_at(q, pos) : 0;
@@ -324,20 +331,22 @@ static int ls_song(void) {
 #ifdef NP_FAKE /* the emulator's only: it plays nothing, so the picture's own time */
     sec = 84;
 #endif
-    tk_snprintf(lk.at, sizeof lk.at, "%d:%02d", sec / 60, sec % 60);
-    lk.place[0] = 0;
-    if (n) tk_snprintf(lk.place, sizeof lk.place, "%u of %u", pos + 1, n);
+    tk_snprintf(at, sizeof at, "%d:%02d", sec / 60, sec % 60);
+    place[0] = 0;
+    if (n) tk_snprintf(place, sizeof place, "%u of %u", pos + 1, n);
+    moved = strcmp(at, lk.at) || strcmp(place, lk.place) ? LS_MOVED : 0;
+    memcpy(lk.at, at, sizeof at), memcpy(lk.place, place, sizeof place);
     void *label[] = { lk.title, lk.artist };
     for (int i = 0; i < 2; ++i)
         if (label[i] && !widget_get_text_utf8(label[i], had, sizeof had)) words = fnv(words, (const unsigned char *)had) * 31;
     words = fnv(words, (const unsigned char *)lk.album);
-    if (words == lk.words) return 0;
+    if (words == lk.words) return moved;
     lk.words = words;
-    return 1;
+    return LS_NEW;
 }
 
 /* What the screen shows now: the song with a queue, else the chosen picture, else the clock on black. A change
- * repaints; with none, the song's time alone. */
+ * repaints; with none, the song's time alone, and that only when it moved: paused, nothing. */
 #define LS_TIMES { 172, 188, 170, 22 }
 #define LS_UNREAD 3
 static void ls_sync(int force) {
@@ -366,14 +375,15 @@ static void ls_sync(int force) {
         if (lk.unread && lk.unread <= LS_UNREAD && lk.cover_key && neo_cover_key() == lk.cover_key) key = lk.cover_key;
         if (key != lk.cover_key) lk.cover_key = key, changed = 1;
         rect_t times = LS_TIMES;
-        if (ls_song()) changed = 1;
-        if (!changed) widget_invalidate_force(lk.img, &times);
+        int is = ls_song();
+        if (is == LS_NEW) changed = 1;
+        if (!changed && is == LS_MOVED) widget_invalidate_force(lk.img, &times);
     }
     if (changed) lk.glass = 0, widget_invalidate_force(lk.win, 0);
 }
 
-/* The shine that crosses "slide to unlock", left to right, then rests: the slider alone is drawn again while the screen
- * is lit; it stops with the screen, and info_poll starts it again. */
+/* The shine that crosses "slide to unlock", left to right, then rests: the part of the words it leaves and the part it
+ * comes to are drawn again while the screen is lit; it stops with the screen, and info_poll starts it again. */
 #define LS_SHINE_MS 40
 #define LS_SHINE_RUN 3000 /* ms from one to the next */
 #define LS_SHINE_PASS 1800 /* ... of which it is on its way */
@@ -384,15 +394,44 @@ static int ls_shine_at(void) { /* its middle from the words', LS_SHINE_FROM whil
     int t = (int)((unsigned)time_now_ms() % LS_SHINE_RUN);
     return t >= LS_SHINE_PASS ? LS_SHINE_FROM : LS_SHINE_FROM - 2 * LS_SHINE_FROM * t / LS_SHINE_PASS;
 }
+/* The shine moves to at. lk.shine changes only with its two places drawn again, or a paint of the whole slider
+ * (lockscreen_paint), so no place it left stays lit. The whole slider while a finger has the knob, its glass is not made
+ * yet or something else is in front or on its way, and once after. */
+#define LS_WORDS_Y 10 /* the words' rows in the slider, and room round them */
+#define LS_WORDS_H 30
+static void ls_shine_to(int at) {
+    void *wm = window_manager();
+    int from = lk.shine, all = !lk.glass || !lk.words_w || lk.knob || lk.drag || lk.step || window_manager_is_animating(wm) ||
+                               window_manager_get_top_window(wm) != lk.win || neo_message_up();
+    if (at == from && (all || !lk.whole)) {
+        lk.whole |= all;
+        return;
+    }
+    lk.shine = at;
+    if (all || lk.whole) {
+        lk.whole = all;
+        widget_invalidate_force(lk.slider, 0);
+        return;
+    }
+    int half = lk.words_w / 2 + 4, l = LS_TRACK_W, r = 0;
+    for (int i = 0; i < 2; ++i) {
+        int m = LS_WORDS + (i ? at : from), a = m - LS_SHINE_HALF, b = m + LS_SHINE_HALF;
+        if (a < LS_WORDS - half) a = LS_WORDS - half;
+        if (b > LS_WORDS + half) b = LS_WORDS + half;
+        if (a >= b) continue; /* off the words */
+        if (a < l) l = a;
+        if (b > r) r = b;
+    }
+    rect_t part = { l, LS_WORDS_Y, r - l, LS_WORDS_H };
+    if (r > l) widget_invalidate_force(lk.slider, &part);
+}
 static int ls_shine(const void *info) {
-    static int was;
     (void)info;
     if (!g_backlight_status || !lk.slider) {
         lk.shine_timer = 0;
         return 0; /* RET_OK: a timer's end */
     }
-    int at = ls_shine_at();
-    if (at != was) was = at, widget_invalidate_force(lk.slider, 0);
+    ls_shine_to(ls_shine_at());
     return 8; /* RET_REPEAT */
 }
 
@@ -448,7 +487,7 @@ int lockscreen_dark(void) {
 
 void info_poll(void) {
     if (!lk.img || !g_backlight_status) return;
-    if (!lk.shine_timer) rearm(&lk.shine_timer, ls_shine, LS_SHINE_MS);
+    if (!lk.shine_timer) lk.whole = 1, rearm(&lk.shine_timer, ls_shine, LS_SHINE_MS);
     if (lk.timer) return;
     ls_sync(0);
     rearm(&lk.timer, ls_tick, 1000);
@@ -524,6 +563,7 @@ int lockscreen_init(void *win, void *ctx) {
     if (lk.veil) widget_set_sensitive(lk.veil, 0);
     lk.fade = 0;
     lk.knob = lk.drag = lk.step = 0;
+    lk.shine = ls_shine_at(), lk.whole = 1;
     lk.mode = -1;
     ls_sync(1);
     rearm(&lk.timer, ls_tick, 1000);
@@ -883,6 +923,19 @@ int lockscreen_rows(void *win) {
     return result;
 }
 
+/* x, y, w, h of the canvas lie outside what this paint draws again, with room for a tall letter and a shadow. */
+static int ls_out(void *canvas, int x, int y, int w, int h) {
+    int old[4], clip[4];
+    return !clip_within(canvas, old, clip, I(canvas, CANVAS_X) + x - 10, I(canvas, CANVAS_Y) + y - 10, w + 20, h + 20);
+}
+/* neo_line and neo_wide_line, for words that may lie there: they are not measured and set for nothing. */
+static void ls_line(void *canvas, const char *s, int x, int y, int w, int h, int px, int face, unsigned color, int align) {
+    if (!ls_out(canvas, x, y, w, h)) neo_line(canvas, s, x, y, w, h, px, face, color, align);
+}
+static void ls_label(void *canvas, void *label, int x, int y, int w, int h, int px, int face, unsigned color) {
+    if (label && !ls_out(canvas, x, y, w, h))
+        neo_wide_line(canvas, widget_get_text(label), x, y, w, h, px, face, color, WORDS_LEFT);
+}
 /* h rows of black (lk.tint) over the whole width from y, its alpha from a (of 255) to none at the far end; up: at the foot. */
 static void ls_shade(void *canvas, int y, int h, int a, int up) {
     for (int j = 0; j < h; ++j) {
@@ -919,21 +972,22 @@ static void ls_page(void *w, void *canvas) {
     }
     unsigned ink = lk.mode == LS_SONG ? 0xebffffffu : WHITE;
     if (lk.mode == LS_PICTURE) { /* a soft shadow, for a bright wallpaper */
-        neo_line(canvas, lk.time, 44, 27, 160, 52, 46, HUGE, 0x40000000u, WORDS_LEFT);
-        neo_line(canvas, lk.day, 159, 31, 170, 23, 17, PLAIN, 0x6e000000u, WORDS_RIGHT);
-        neo_line(canvas, lk.date, 159, 54, 170, 23, 17, PLAIN, 0x6e000000u, WORDS_RIGHT);
+        ls_line(canvas, lk.time, 44, 27, 160, 52, 46, HUGE, 0x40000000u, WORDS_LEFT);
+        ls_line(canvas, lk.day, 159, 31, 170, 23, 17, PLAIN, 0x6e000000u, WORDS_RIGHT);
+        ls_line(canvas, lk.date, 159, 54, 170, 23, 17, PLAIN, 0x6e000000u, WORDS_RIGHT);
     }
-    neo_line(canvas, lk.time, 44, 26, 160, 52, 46, HUGE, WHITE, WORDS_LEFT);
-    neo_line(canvas, lk.day, 159, 30, 170, 23, 17, PLAIN, ink, WORDS_RIGHT);
-    neo_line(canvas, lk.date, 159, 53, 170, 23, 17, PLAIN, ink, WORDS_RIGHT);
+    ls_line(canvas, lk.time, 44, 26, 160, 52, 46, HUGE, WHITE, WORDS_LEFT);
+    ls_line(canvas, lk.day, 159, 30, 170, 23, 17, PLAIN, ink, WORDS_RIGHT);
+    ls_line(canvas, lk.date, 159, 53, 170, 23, 17, PLAIN, ink, WORDS_RIGHT);
     if (lk.mode != LS_SONG) return;
     rect_t times = LS_TIMES;
-    neo_song_cover(w, canvas, lk.cover ? widget_get_prop_str(lk.cover, "image", "") : "", lk.cover_key != 0, LS_X, 92);
-    neo_wide_line(canvas, lk.title ? widget_get_text(lk.title) : 0, 172, 96, 170, 25, 19, SEMI, WHITE, WORDS_LEFT);
-    neo_wide_line(canvas, lk.artist ? widget_get_text(lk.artist) : 0, 172, 123, 170, 23, 17, PLAIN, 0xe6ffffffu, WORDS_LEFT);
-    neo_line(canvas, lk.album, 172, 146, 170, 23, 17, PLAIN, 0xccffffffu, WORDS_LEFT);
-    neo_line(canvas, lk.at, times.x, times.y, times.w, times.h, 17, PLAIN_NUM, 0xe6ffffffu, WORDS_LEFT);
-    neo_line(canvas, lk.place, times.x + 60, times.y, times.w - 60, times.h, 17, PLAIN_NUM, 0xe6ffffffu, WORDS_RIGHT);
+    if (!ls_out(canvas, LS_X - 8, 84, 136, 138)) /* its shadow's box */
+        neo_song_cover(w, canvas, lk.cover ? widget_get_prop_str(lk.cover, "image", "") : "", lk.cover_key != 0, LS_X, 92);
+    ls_label(canvas, lk.title, 172, 96, 170, 25, 19, SEMI, WHITE);
+    ls_label(canvas, lk.artist, 172, 123, 170, 23, 17, PLAIN, 0xe6ffffffu);
+    ls_line(canvas, lk.album, 172, 146, 170, 23, 17, PLAIN, 0xccffffffu, WORDS_LEFT);
+    ls_line(canvas, lk.at, times.x, times.y, times.w, times.h, 17, PLAIN_NUM, 0xe6ffffffu, WORDS_LEFT);
+    ls_line(canvas, lk.place, times.x + 60, times.y, times.w - 60, times.h, 17, PLAIN_NUM, 0xe6ffffffu, WORDS_RIGHT);
 }
 
 /* The slider's words, a of 255: a quiet white, and the shine over them, the same words brighter the nearer its middle. */
@@ -942,8 +996,8 @@ static void ls_words(void *canvas, unsigned a) {
     enum { X = LS_WORDS - 110, STEP = 8 };
     if (lk.mode == LS_PICTURE) /* a soft shadow, for a bright wallpaper */
         neo_line(canvas, words, X, 1, 220, LS_TRACK_H, 19, PLAIN, a * 90 / 255 << 24, WORDS_CENTRE);
-    neo_line(canvas, words, X, 0, 220, LS_TRACK_H, 19, PLAIN, a * 184 / 255 << 24 | 0xffffffu, WORDS_CENTRE);
-    int at = ls_shine_at(), old[4], clip[4];
+    lk.words_w = neo_line(canvas, words, X, 0, 220, LS_TRACK_H, 19, PLAIN, a * 184 / 255 << 24 | 0xffffffu, WORDS_CENTRE);
+    int at = lk.shine, old[4], clip[4];
     if (at == LS_SHINE_FROM) return;
     for (int d = -LS_SHINE_HALF; d < LS_SHINE_HALF; d += STEP) {
         int off = d + STEP / 2, x = LS_WORDS + at + d;
@@ -958,14 +1012,26 @@ static void ls_words(void *canvas, unsigned a) {
     }
 }
 
+/* ringnav_paint_bg (on 1) and ringnav_paint (0), for every widget: in the song's view our page covers the lock window's
+ * picture whole, so stock's own drawing of it, between the two, gets a clip off the screen. Its picture stays loaded and
+ * named: the other view has it back with its first paint. */
+void lockscreen_under(void *w, void *canvas, int on) {
+    static const int off[4] = { 750, 640, 1, 1 };
+    if (!w || w != (on ? lk.img : lk.held)) return;
+    if (!on)
+        canvas_set_clip_rect(canvas, lk.clip), lk.held = 0;
+    else if (lk.mode == LS_SONG && lk.picture && P(canvas, CANVAS_LCD))
+        canvas_get_clip_rect(canvas, lk.clip), canvas_set_clip_rect(canvas, off), lk.held = w;
+}
+
 /* ringnav_paint (the border hook, after stock painted the widget) calls this for every widget: the lock window's
  * picture (ls_page), the slider, and in the picker a thumbnail: its built-in, rendered on first sight. */
 void lockscreen_paint(void *w, void *canvas) {
     if (!w) return;
     /* the page's tiles: a picture, whatever it comes from, fills its tile, with the check on the picked one; the lit
      * block round the one the wheel is on is the selection's (navigation.c), as stock's own badges are hidden */
-    const char *wn = widget_get_prop_str(w, "name", "");
-    if (lock_win && P(canvas, CANVAS_LCD) && tk_str_start_with(wn, "image_") && window_of(w) == lock_win) {
+    const char *wn = lock_win && P(canvas, CANVAS_LCD) && window_of(w) == lock_win ? widget_get_prop_str(w, "name", "") : "";
+    if (tk_str_start_with(wn, "image_")) {
         unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR), at = (unsigned)atoi(wn + 6);
         void *list = PICTURES;
         const char *name = list && at < deque_size(list) ? deque_at(list, at) : (void *)0;
@@ -980,7 +1046,7 @@ void lockscreen_paint(void *w, void *canvas) {
         stock_canvas_set_fill_color(canvas, fill);
         return;
     }
-    if (P(canvas, CANVAS_LCD) && !tk_strcmp(wn, LOCK_CAMERA)) {
+    if (!tk_strcmp(wn, LOCK_CAMERA)) {
         /* the last tile: a plus, another picture's */
         unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR);
         int tw = I(w, W_W), th = I(w, W_H);
@@ -1006,7 +1072,11 @@ void lockscreen_paint(void *w, void *canvas) {
     if (w == lk.img)
         ls_page(w, canvas);
     else {
-        int x = LS_KNOB_IN + lk.knob;
+        int x = LS_KNOB_IN + lk.knob, old[4], clip[4];
+        if (P(canvas, CANVAS_LCD) == dither_lcd() &&
+            clip_within(canvas, old, clip, I(canvas, CANVAS_X), I(canvas, CANVAS_Y), LS_TRACK_W, LS_TRACK_H) &&
+            clip[2] == LS_TRACK_W && clip[3] == LS_TRACK_H)
+            lk.shine = ls_shine_at(); /* all of it is drawn on the screen: as it stands now */
         unsigned a = lk.knob >= 90 ? 0 : (unsigned)(255 - lk.knob * 255 / 90); /* the words fade as the knob leaves */
         lk.glass = neo_lens(canvas, LS_TRACK_W, LS_TRACK_H, !lk.glass);
         if (a) ls_words(canvas, a);

@@ -798,6 +798,8 @@ void ratings_copy_poll(void) {
     rc_start();
 }
 
+int ratings_copying(void) { return rc.db != 0; }
+
 /* song_moves.c: the songs' ratings under the keys they have now. */
 void ratings_moved(unsigned (*moved)(unsigned key, unsigned mask)) {
     unsigned *t = rates(0), some = 0;

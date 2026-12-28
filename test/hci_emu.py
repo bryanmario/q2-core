@@ -92,12 +92,12 @@ class PCM:
 MAD_TRAMPOLINES = 0x6ff00000
 
 
-def mad_splits(path):
+def mad_splits(path, *options):
     """Unicorn's translator overflows on libmad's kilo-instruction straight-line synthesis: places to end a block, in
     long runs where this instruction and the next two are plain and nothing branches to the two after it."""
     branch = re.compile(r'^(b|beq|beqz|bne|bnez|bgez|bgtz|blez|bltz|bal|bgezal|bltzal|jal|jalr|jr|j|bc1t|bc1f|beql|bnel|jr\.hb|jalr\.hb|bgezl|bltzl|blezl|bgtzl|bc1tl|bc1fl)$')
     ins, targets = [], set()
-    for line in subprocess.check_output(['llvm-objdump', '-d', '--no-show-raw-insn', '--triple=mipsel', str(path)],
+    for line in subprocess.check_output(['llvm-objdump', '-d', '--no-show-raw-insn', '--triple=mipsel', *options, str(path)],
                                          text=True, stderr=subprocess.DEVNULL).splitlines():
         m = re.match(r'\s+([0-9a-f]+):\s+(\S+)(.*)', line)
         if not m: continue
@@ -121,13 +121,14 @@ def mad_splits(path):
 
 
 class Emu:
-    def __init__(self, exe, root, work, env=(), fsmap=None, log=None, verbose=False, argv=('hciplayer', '-ao', 'alsa')):
+    def __init__(self, exe, root, work, env=(), fsmap=None, log=None, verbose=False, argv=('hciplayer', '-ao', 'alsa'), msa=False):
         self.exe, self.root = pathlib.Path(exe), pathlib.Path(root)
-        self.fsmap = fsmap or {}
+        self.fsmap = dict(fsmap or {})
         self.verbose = verbose
         self.clock = 10**12
         self.u = u = Uc(UC_ARCH_MIPS, UC_MODE_MIPS32 | UC_MODE_LITTLE_ENDIAN)
-        u.ctl_set_cpu_model(UC_CPU_MIPS32_24KF)
+        u.ctl_set_cpu_model(UC_CPU_MIPS32_P5600 if msa else UC_CPU_MIPS32_24KF)
+        self.hwcap = 2 if msa else 0  # HWCAP_MIPS_MSA
         self.pages = set()
         self.next_map = 0x60000000
         self.unmapped = {}  # by size, for the next mmap; else a player's many plays reach ld.so
@@ -148,6 +149,8 @@ class Emu:
         self.alsa_active = False
         self.tmp = pathlib.Path(work) / 'tmp'
         self.tmp.mkdir(parents=True, exist_ok=True)
+        self.fsmap['/proc/self/auxv'] = str(self.tmp / 'auxv')
+        (self.tmp / 'auxv').write_bytes(struct.pack('<4I', 16, self.hwcap, 0, 0))
         self.ctl = {'data': b'', 'reply': bytearray(), 'cb': None}
         self.cmdq = []
         self.replies = []
@@ -239,7 +242,7 @@ class Emu:
         eh = struct.unpack_from('<I', b, 28)[0]
         phes, phn = struct.unpack_from('<HH', b, 42)
         aux = [(3, 0x400000 + eh), (4, phes), (5, phn), (6, PAGE), (7, self.ld_base), (9, struct.unpack_from('<I', b, 24)[0]),
-               (11, 0), (12, 0), (13, 0), (14, 0), (16, 0), (23, 0), (25, rnd), (0, 0)]
+               (11, 0), (12, 0), (13, 0), (14, 0), (16, self.hwcap), (23, 0), (25, rnd), (0, 0)]
         p = sp
         self.w32(p, len(aps)); p += 4
         for x in aps: self.w32(p, x); p += 4
@@ -249,6 +252,9 @@ class Emu:
         for k, v in aux: self.w32(p, k, v); p += 8
         u.reg_write(UC_MIPS_REG_SP, sp)
         u.reg_write(UC_MIPS_REG_CP0_STATUS, u.reg_read(UC_MIPS_REG_CP0_STATUS) | 1 << 29 | 1 << 26)
+        if self.hwcap:  # Config5.MSAEn: mfc0 $t0, $16, 5; lui $t1, 0x800; or $t0, $t0, $t1; mtc0 $t0, $16, 5; nop
+            self.w32(STUB_RET + 64, 0x40088005, 0x3c090800, 0x01094025, 0x40888005, 0)
+            u.emu_start(STUB_RET + 64, STUB_RET + 84)
         self.entry = self.ld_base + struct.unpack_from('<I', ld, 24)[0]
         u.hook_add(UC_HOOK_INTR, self._intr)
         t = Thread(1, None, self.entry, 0)
@@ -300,6 +306,14 @@ class Emu:
             self.u.mem_write(t, bytes(d[o:o + 4]) + struct.pack('<I', 0x08000000 | (base + o + 8) >> 2 & 0x3ffffff) + bytes(d[o + 4:o + 8]))
             d[o:o + 8] = struct.pack('<II', 0x08000000 | t >> 2 & 0x3ffffff, 0)
         return bytes(d)
+
+    def split_ours(self, elf, name):
+        """The same for one of the payload's functions."""
+        self.ensure(MAD_TRAMPOLINES & 0xfffffff, 0x1000)  # in reach of its j
+        for k, o in enumerate(mad_splits(elf, '--mattr=+msa', f'--disassemble-symbols={name}')):
+            t, two = (MAD_TRAMPOLINES & 0xfffffff) + k * 12, bytes(self.u.mem_read(o, 8))
+            self.u.mem_write(t, two[:4] + struct.pack('<I', 0x08000000 | (o + 8) >> 2) + two[4:])
+            self.w32(o, 0x08000000 | t >> 2, 0)
 
     def install_alsa(self, base):
         syms = dynsyms(self.root / 'usr/lib/libasound.so.2.0.0')
