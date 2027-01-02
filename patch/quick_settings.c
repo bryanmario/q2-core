@@ -103,7 +103,8 @@ static int quick_moved(void *view, void *event) {
     return 0;
 }
 /* The panel: a power button, four tiles (Wi-Fi, Bluetooth, Lock, Settings), the brightness slider, a search field,
- * and under it a card for what runs (a library update, Cover Flow's artwork, Wi-Fi transfer or the Sleep Timer), the
+ * and under it a card for what runs (a library update, Cover Flow's artwork, Wi-Fi transfer, Analyze Songs or the Sleep
+ * Timer) or, on a cable, for songs not analyzed yet, with Start; the
  * rest moving up to make room. Stock's other four buttons (gain, USB mode, output, Playback) are Settings' Playback's
  * rows. Their tops, the window's rows, with no card and with one: */
 static const short qs_top[2][4] = { { 18, 74, 177, 235 }, { 10, 56, 148, 196 } };
@@ -127,7 +128,7 @@ enum { QS_AT_POWER, QS_AT_TILES, QS_AT_SLIDER, QS_AT_SEARCH };
 #define QS_POWER "qs_power"
 #define QS_SEARCH "qs_search"
 #define QS_CARD "qs_card"
-enum { CARD_NONE, CARD_SCAN, CARD_ART, CARD_WIFI, CARD_SLEEP };
+enum { CARD_NONE, CARD_SCAN, CARD_ART, CARD_WIFI, CARD_HEAR, CARD_SLEEP, CARD_OFFER };
 static struct {
     unsigned timer;
     int kind, minutes, found;
@@ -140,14 +141,23 @@ static int wifi_state(void) {
     int part, files = wifi_files(&part);
     return files * 1024 + part + 1;
 }
+/* Analyze Songs' run or offer, in one number likewise */
+static int hear_state(int kind) {
+    unsigned done;
+    int all = analyze_progress(&done);
+    return kind == CARD_OFFER ? analyze_left() : all ? (int)(1000ull * done / (unsigned)all) : -1;
+}
 #define QS_AT(k) (qs_top[qc.kind > CARD_NONE][k])
-/* What the card shows: a library update first, then Cover Flow's artwork, Wi-Fi transfer, the Sleep Timer.
+/* What the card shows: a library update first, then Cover Flow's artwork, Wi-Fi transfer, Analyze Songs, the
+ * Sleep Timer; with none of them and a cable in, the songs not analyzed yet, offered: nothing starts them but a press.
  * ponytail: one card at a time (two would push the tiles). */
 static int qs_card_kind(void) {
     return library_scanning()                ? CARD_SCAN
            : coverflow_preparing(0, 0)       ? CARD_ART
            : wifi_transfer_on()              ? CARD_WIFI
+           : analyze_running()               ? CARD_HEAR
            : SLEEP_ON && SLEEP_SECS > 0      ? CARD_SLEEP
+           : CABLE_IN && analyze_left() > 0 ? CARD_OFFER
                                              : CARD_NONE;
 }
 static const signed char qs_slot[] = { 0, 1, 2, -1, -1, -1, -1, 3 }; /* quick_icons' places */
@@ -180,6 +190,7 @@ static int qs_card_poll(const void *info) {
     if (kind == CARD_SCAN) scan_progress(&found);
     if (kind == CARD_ART) coverflow_preparing(&found, 0);
     if (kind == CARD_WIFI) found = wifi_state();
+    if (kind == CARD_HEAR || kind == CARD_OFFER) found = hear_state(kind);
     if (kind != qc.kind || minutes != qc.minutes || found != qc.found) {
         int moved = kind != qc.kind;
         qc.kind = kind, qc.minutes = minutes, qc.found = found;
@@ -202,6 +213,10 @@ static int qs_card_click(void *win, void *event) {
         coverflow_prepare_stop();
     } else if (qc.kind == CARD_SCAN) {
         scan_cancel();
+    } else if (qc.kind == CARD_HEAR) {
+        analyze_stop();
+    } else if (qc.kind == CARD_OFFER) {
+        analyze_start();
     }
     qc.kind = -1; /* the poll places and paints again */
     return 0;
@@ -283,6 +298,7 @@ static void quick_open(void *win) {
     if (qc.kind == CARD_SCAN) scan_progress(&qc.found);
     if (qc.kind == CARD_ART) coverflow_preparing(&qc.found, 0);
     if (qc.kind == CARD_WIFI) qc.found = wifi_state();
+    if (qc.kind == CARD_HEAR || qc.kind == CARD_OFFER) qc.found = hear_state(qc.kind);
     neo_tone_set(win, TONE_KEYS);
     qs_place(win);
     qc.timer = timer_add(qs_card_poll, win, 500);
@@ -336,8 +352,8 @@ void quick_fill(void *w) {
 void quick_page(void *win, void *canvas) {
     static const char *const icon[] = { "i_wifi_29", "i_bt_29", "i_lock_29", "i_gear_29" },
                              *const name[] = { "Wi-Fi", "Bluetooth", "Lock", "Settings" },
-                             *const mark[] = { "", "i_upd_22", "i_upd_22", "i_sig3_22", "i_moon_22" },
-                             *const button[] = { "", "Cancel", "Cancel", "Stop", "Turn Off" };
+                             *const mark[] = { "", "i_upd_22", "i_upd_22", "i_sig3_22", "i_upd_22", "i_moon_22", "i_upd_22" },
+                             *const button[] = { "", "Cancel", "Cancel", "Stop", "Cancel", "Turn Off", "Start" };
     neo_ground_in(win, canvas, 0, 375, 0, 320);
     for (unsigned i = 0; i < sizeof quick_icons / sizeof *quick_icons; ++i) {
         void *tile = qs_slot[i] < 0 ? (void *)0 : widget_lookup(win, quick_icons[i], 1);
@@ -357,12 +373,24 @@ void quick_page(void *win, void *canvas) {
     neo_line(canvas, "Search", QS_X + 46, y, 200, QS_SEARCH_H, 17, PLAIN, neo_ink2(), WORDS_LEFT);
     if (qc.kind <= CARD_NONE) return;
     char words[48];
-    int part = -1, all = 0, done = 0, bar = qc.kind == CARD_SCAN || qc.kind == CARD_ART, n = qc.found;
+    int part = -1, all = 0, done = 0, bar = qc.kind == CARD_SCAN || qc.kind == CARD_ART, n = qc.found,
+        two = qc.kind == CARD_OFFER;
+    unsigned heard;
+    char time[24], under[48] = "";
     if (qc.kind == CARD_SCAN) part = scan_progress((int *)0);
     if (qc.kind == CARD_ART && coverflow_preparing(&done, &all) && all > 0) part = (int)(1000 * done / all);
     if (qc.kind == CARD_WIFI) {
         part = (n & 1023) - 1, bar = part >= 0;
         if (!wifi_words(words, sizeof words, n >> 10, part)) tk_snprintf(words, sizeof words, "Wi-Fi Transfer");
+    } else if (qc.kind == CARD_HEAR) {
+        all = analyze_progress(&heard), part = n, bar = 1;
+        analyze_time(time, sizeof time, (unsigned)all - heard, 1);
+        tk_snprintf(words, sizeof words, all ? "Analyzing, %s left" : "Analyzing Songs", time);
+    } else if (two) {
+        char number[16];
+        analyze_number(number, sizeof number, (unsigned)n), analyze_time(time, sizeof time, (unsigned)n, 1);
+        tk_snprintf(words, sizeof words, "Analyze Songs");
+        tk_snprintf(under, sizeof under, "%s song%s, about %s", number, n == 1 ? "" : "s", time);
     } else if (bar) {
         char number[16];
         if (n >= 1000)
@@ -374,10 +402,11 @@ void quick_page(void *win, void *canvas) {
         tk_snprintf(words, sizeof words, "%d min left", qc.minutes);
     neo_box(canvas, QS_X, QS_CARD_Y, QS_W, QS_CARD_H, 23, NB_BTN);
     neo_icon(win, canvas, mark[qc.kind], QS_X + 14, QS_CARD_Y + 12, neo_at());
-    neo_line(canvas, words, QS_X + 46, QS_CARD_Y, 166, bar ? 27 : QS_CARD_H, 17, PLAIN_NUM, neo_ink(), WORDS_LEFT);
+    neo_line(canvas, words, QS_X + 46, QS_CARD_Y + 2 * two, 166, bar || two ? 27 : QS_CARD_H, qc.kind == CARD_HEAR ? 15 : 17, PLAIN_NUM, neo_ink(), WORDS_LEFT);
+    if (two) neo_line(canvas, under, QS_X + 46, QS_CARD_Y + 23, 166, 18, 13, PLAIN_NUM, neo_ink2(), WORDS_LEFT);
     if (bar) neo_level(canvas, QS_X + 46, QS_CARD_Y + 30, 150, 6, part <= 0 ? 0 : 150 * (part > 1000 ? 1000 : part) / 1000, 0);
-    neo_box(canvas, QS_BTN_X, QS_CARD_Y + 5, QS_BTN_W, 36, 18, NB_RED);
-    neo_line(canvas, button[qc.kind], QS_BTN_X, QS_CARD_Y + 5, QS_BTN_W, 36, 17, SEMI, WHITE, WORDS_CENTRE);
+    neo_box(canvas, QS_BTN_X, QS_CARD_Y + 5, QS_BTN_W, 36, 18, two ? NB_LIT : NB_RED);
+    neo_line(canvas, button[qc.kind], QS_BTN_X, QS_CARD_Y + 5, QS_BTN_W, 36, 17, SEMI, two ? neo_on() : WHITE, WORDS_CENTRE);
 }
 /* ringnav_paint, after stock's slider, whose bar quick_fill cleared: the suns, the bar and the knob, in
  * the window's coordinates less the slider's. */

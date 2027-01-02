@@ -4170,7 +4170,7 @@ int ringnav_audioset(void *win, void *ctx) {
     unsigned char kept[PS_STOCK] = { 0 };
     for (unsigned i = 0; i < PS_STOCK; i++) s[i] = widget_get_child(view, i);
     unsigned at = 0;
-    void *hs = (void *)0, *charge = (void *)0, *con = (void *)0, *sr[3];
+    void *hs = (void *)0, *charge = (void *)0, *con = (void *)0, *hear = (void *)0, *sr[3];
 #define PS_KEEP(i) (row_place(s[i], &at), kept[i] = 1)
 #define PS_OWN(label) row_place(row_item(label), &at)
     if (sub == PS_LIBRARY) {
@@ -4184,6 +4184,8 @@ int ringnav_audioset(void *win, void *ctx) {
         PS_OWN(st.pod_label[POD_YEAR_OLD]);
         pod_rows(win, "scroll_view_playset", POD_SCAN_DURATIONS, 1, cover_icon);
         PS_OWN(st.pod_label[POD_SCAN_DURATIONS]);
+        hear = analyze_row(view);
+        PS_OWN(hear);
         void *upd = list_row_into(view, "playset_folderjump", to_page, (void *)"updatemusic_page");
         widget_set_text_utf8(upd, "Update Library");
         PS_OWN(upd);
@@ -4254,9 +4256,11 @@ int ringnav_audioset(void *win, void *ctx) {
         for (unsigned i = PS_STOCK; i-- > 11;)
             if (!kept[i]) widget_destroy(s[i]);
         /* each row's gray line under it */
-        if (sub == PS_LIBRARY)
+        if (sub == PS_LIBRARY) {
             list_caption_after(view, row_item(st.pod_label[POD_SCAN_DURATIONS]),
                                "Runs in the background.");
+            list_caption_after(view, row_item(hear), "Lets Start Mix match songs by sound.");
+        }
         if (sub == PS_SOUND) {
             list_caption_after(view, row_item(st.pod_label[POD_KEYTONE]), "Plays a sound for the wheel and buttons.");
             list_caption_after(view, s[0], "For headphones that need more power.");
@@ -6815,7 +6819,7 @@ static const struct {
     { "real surround sound 3d room spatial", "Real Surround Sound", 0, playset_open, PS_SURROUND },
     { "sound audio volume gain balance mono swap output dsd headphones click beep key tone", "Sound", 0,
       playset_open, PS_SOUND },
-    { "library artists albums year scan durations update", "Library", 0, playset_open, PS_LIBRARY },
+    { "library artists albums year scan durations update analyze songs mix", "Library", 0, playset_open, PS_LIBRARY },
     { "cover flow coverflow letters position sort refresh", "Cover Flow", 0, display_open,
       DISPLAY_COVERFLOW },
     { "files folders folder start root hide system", "Files", 0, playset_open, PS_FILES },

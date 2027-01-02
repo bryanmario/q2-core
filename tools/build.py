@@ -8,7 +8,7 @@ from typing import TypeVar
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ZIP_SHA = 'e70d0d16e2bfc843f563287d3554c0f746eba31f4a74751b1353b80447ff656d'
 DEMO_SHA = '64f6ffbeb8690bda210f32c8d16204fe16bb80fe0b7c10c3926703ac7352b04a'
-VERSION = '2.0.1' # Q2 Core's own numbering (its base is Q2 Pod 1.8.8); major.minor.patch, single digits, shown as is (About and release tag)
+VERSION = '2.1.0' # Q2 Core's own numbering (its base is Q2 Pod 1.8.8); major.minor.patch, single digits, shown as is (About and release tag)
 BETA = 0  # a pre-release's beta number (1-9), 0 for the release itself
 REPO = 'bryanmario/q2-core'  # whose releases Network Update fetches (--update-repo) and release.py publishes
 # The updater's identity (firmware_v20.info and demo's version literal) must be 5 characters and
@@ -242,6 +242,9 @@ HELPER_LIBS = ['lib/libc-2.28.so', 'lib/libpthread-2.28.so', 'usr/lib/libasound.
 # Song info for a car (Q2 Core 1.5.1): BOOT_HOOK starts q2mpris beside the player; it hands btmeta.c's record to
 # bluetoothd as a media player, and sleeps between records.
 MPRIS = 'usr/bin/q2mpris'
+# Start Mix's song analyzer (patch/ear.c), run by analyze.c; what it was taught is assets/ear.bin.
+EAR = 'usr/bin/q2ear'
+EAR_LIBS = ['lib/libc-2.28.so', 'lib/libm-2.28.so', 'usr/lib/libmad.so.0.2.1']
 MPRIS_LIBS = ['lib/libc-2.28.so', 'lib/libpthread-2.28.so', 'usr/lib/libdbus-1.so.3.19.15']
 # Rockbox dual boot (docs/boot.md#rockbox): S90play starts Rockbox whenever the card has it, as an
 # iPod with Rockbox does. Play/Pause held at power-on (patch/boot.c reads the key) or Rockbox's
@@ -2081,8 +2084,13 @@ FLAGS = ['--target=mipsel-linux-gnu','-march=mips32r2','-mabi=32','-mfp64',
          # -Wsign-conversion, -Wcomma, -Wmissing-prototypes (the hooks are entry points stock's code calls).
          '-Wshadow','-Wimplicit-int-conversion','-Wconditional-uninitialized','-Wmissing-variable-declarations',
          '-Wvla','-Wundef']
+# q2ear's sources, built for the Q2's vector unit, against tools/ear_libc's declarations. The sums in ear_net.c are as
+# they were taught: order and rounding are free there, and nowhere else.
+EAR_VECTOR = ['-O3', '-march=mips32r5', '-mmsa', '-mstackrealign', '-I', ROOT/'tools/ear_libc']
+EAR_FLAGS = {'ear': EAR_VECTOR, 'ear_net': [*EAR_VECTOR, '-ffast-math', '-Wno-everything'],
+             'mp3_msa': [*EAR_VECTOR, '-fno-vectorize', '-fno-slp-vectorize']}
 # navigation.c and the files split out of it (patch/navigation.h), each its own object, linked in this order.
-NAVIGATION = ['wifi_chip.c', 'wifi_transfer.c', 'library_scan.c', 'scan_subfolder.c', 'navigation.c', 'dlna.c', 'theme_engine.c', 'playlists.c', 'classic_pages.c', 'home.c', 'np_bar.c', 'volume.c', 'system.c', 'bootanim.c', 'usb_charge.c', 'usb_page.c', 'dither.c', 'neo_glass.c', 'tags.c', 'library_lists.c', 'durations.c', 'script.c', 'coverflow_position.c', 'ratings.c', 'scan_folders.c', 'folder_delete.c', 'battery.c', 'np_lyrics.c', 'quick_settings.c', 'clock.c', 'btmeta.c', 'queue_menu.c', 'np_more.c', 'core_more.c', 'search.c', 'mix.c', 'autoplay.c', 'foryou.c', 'neo.c', 'neo_pages.c', 'folder_count.c', 'np_fade.c', 'pane_fade.c', 'glide.c', 'goodbye.c', 'rowpics.c', 'wifi_rows.c', 'sound_effects.c', 'playlist_repair.c', 'song_moves.c']
+NAVIGATION = ['wifi_chip.c', 'wifi_transfer.c', 'library_scan.c', 'scan_subfolder.c', 'navigation.c', 'dlna.c', 'theme_engine.c', 'playlists.c', 'classic_pages.c', 'home.c', 'np_bar.c', 'volume.c', 'system.c', 'bootanim.c', 'usb_charge.c', 'usb_page.c', 'dither.c', 'neo_glass.c', 'tags.c', 'library_lists.c', 'durations.c', 'script.c', 'coverflow_position.c', 'ratings.c', 'scan_folders.c', 'folder_delete.c', 'battery.c', 'np_lyrics.c', 'quick_settings.c', 'clock.c', 'btmeta.c', 'queue_menu.c', 'np_more.c', 'core_more.c', 'search.c', 'mix.c', 'analyze.c', 'autoplay.c', 'foryou.c', 'neo.c', 'neo_pages.c', 'folder_count.c', 'np_fade.c', 'pane_fade.c', 'glide.c', 'goodbye.c', 'rowpics.c', 'wifi_rows.c', 'sound_effects.c', 'playlist_repair.c', 'song_moves.c']
 
 def compile_payload(out):  # pragma: no mutate block
     """Compile and link the payload."""
@@ -2093,6 +2101,8 @@ def compile_payload(out):  # pragma: no mutate block
     fake = ['-DBT_FAKE'] if __import__('os').environ.get('Q2_BT_FAKE') else []
     # Q2_NP_FAKE=1: likewise, the emulator's Now Playing at the design's own times (neo.c NP_FAKE). Never ship it.
     fake += ['-DNP_FAKE'] if __import__('os').environ.get('Q2_NP_FAKE') else []
+    # Q2_CABLE_FAKE=1: likewise, a cable always in, for Quick Settings' Analyze Songs card. Never ship it.
+    fake += ['-DCABLE_FAKE'] if __import__('os').environ.get('Q2_CABLE_FAKE') else []
     for name, o in zip(NAVIGATION, nav):
         run('clang',*FLAGS,*fake,'-I',out,'-c',ROOT/'patch'/name,'-o',o)
     asm = ['.set noreorder', '.text']
@@ -2177,16 +2187,18 @@ def patch_avrcp(out, daemon):
     struct.pack_into('<I', data, segments(data)[-1][0] + 24, 5)
     return bytes(data)
 
-def compile_helper(out, cat, src, name, rels, logs=False):
-    """Link patch/{src}.c and start.c as name against the stock rootfs's libraries rels."""
+def compile_helper(out, cat, src, name, rels, logs=False, more={}):
+    """Link patch/{src}.c and start.c as name against the stock rootfs's libraries rels; more: further sources, each
+    source's own flags ({name: flags}, src's own too)."""
     libs = []
     for rel in rels:
         libs.append(out/rel.rsplit('/', 1)[-1])
         libs[-1].write_bytes(cat(rel))
-    objs = [out/f'{s}.o' for s in (src, 'start')]
+    objs = [out/f'{name}-{s}.o' for s in dict.fromkeys((src, *more, 'start'))]
     for o in objs:
         run('clang', *[f for f in FLAGS if f not in ('-mno-abicalls', '-G0')], '-mnan=2008', '-mabs=2008',
-            '-mabicalls', f'-DQ2CORE_LOGS={int(logs)}', '-c', ROOT/'patch'/f'{o.stem}.c', '-o', o)
+            '-mabicalls', f'-DQ2CORE_LOGS={int(logs)}', *more.get(o.stem[len(name) + 1:], []), '-c',
+            ROOT/'patch'/f'{o.stem[len(name) + 1:]}.c', '-o', o)
     run('ld.lld', '-m', 'elf32ltsmip', '-e', '__start', '--dynamic-linker', '/lib/ld-linux-mipsn8.so.1',
         '--image-base=0x400000', '-z', 'noexecstack', '--gc-sections', '-s', '--hash-style=sysv', '--build-id=none',
         *objs, *libs, '-o', out/name)
@@ -2941,6 +2953,8 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False, logs=Fals
                                'etc/init.d/S12usbcharge': ('etc/init.d/S20urandom', (ROOT/'patch/usb_charge.sh').read_bytes()),
                                HELPER: (HELPER_LIKE, compile_helper(out, cat, 'video', 'q2video', HELPER_LIBS, logs)),
                                MPRIS: (HELPER_LIKE, compile_helper(out, cat, 'mpris', 'q2mpris', MPRIS_LIBS)),
+                               EAR: (HELPER_LIKE, compile_helper(out, cat, 'ear', 'q2ear', EAR_LIBS, more=EAR_FLAGS)),
+                               'usr/share/q2-ear.bin': ('etc/hosts', (ROOT/'assets/ear.bin').read_bytes()),
                                SCROBBLE_CA: ('etc/hosts', (ROOT/'assets/scrobble-ca.pem').read_bytes()),
                                # Real Surround Sound's room (patch/surround.c), its license and credit
                                **{'etc/' + n: ('etc/hosts', (ROOT/'assets/surround'/n).read_bytes())
@@ -2955,7 +2969,7 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False, logs=Fals
                                **({REMOTE: (HELPER_LIKE, compile_helper(out, cat, 'remote', 'q2remote', HELPER_LIBS[:1]))} if dev else {})}.items():
         stock = need(inode(p, like.encode()), f'Missing stock inode for {path}')
         name = path.rsplit('/', 1)[-1]
-        if path not in (HELPER, REMOTE, MPRIS): (out/name).write_bytes(data)  # package the hashed bytes, as the logo
+        if path not in (HELPER, REMOTE, MPRIS, EAR): (out/name).write_bytes(data)  # package the hashed bytes, as the logo
         if inode(p, path.encode()):  # stock has a file of that name (V1.39's own menu_coverflow*.png): ours takes its inode
             changed_assets[path] = dict(original_sha256=sha(cat(path)), sha256=sha(data))
             p = swap_inode(p, path.encode(), out/name)

@@ -38,6 +38,16 @@ The fonts in the firmware are modified versions: cut to fewer characters, with c
 
 > Copyright (c) 2010-2016 Adrian Sampson
 
+### Song analyzer
+
+`assets/ear.bin` (`/usr/share/q2-ear.bin` in the firmware) holds what the song analyzer was taught. Its first 64 detectors are from [MusiCNN](https://github.com/jordipons/musicnn), changed to whole numbers, and the rest was taught on the PC with MusiCNN's answers as the example. MusiCNN is under the ISC License:
+
+> Copyright (c) Music Technology Group, Universitat Pompeu Fabra 2019. Code developed by Jordi Pons (www.jordipons.me).
+>
+> Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
+>
+> THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
 ### Tabler Icons
 
 The camera icon in the lock screen pictures, and the arrows of a shuffle button in `tools/art.py`, come from [Tabler Icons](https://github.com/tabler/tabler-icons). MIT License (text in section 5):

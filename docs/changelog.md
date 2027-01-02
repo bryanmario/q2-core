@@ -1,5 +1,9 @@
 # Changelog
 
+- **Q2 Core 2.1.0**:
+  - Start Mix: a new way of hearing songs, made for the Q2. It matches songs by how they sound far better than before, most of all where songs have no genre or only a broad one. The year counts more.
+  - Library: **Analyze Songs** gets your songs ready for it. Nothing is analyzed until you start it. Quick Settings offers it with **Start** while the Q2 is plugged in, and shows how far it is, with **Cancel**. You can use the Q2 meanwhile, and stop and go on later: each song is analyzed once. The results are kept on the SD card.
+  - Start Mix: until a song is analyzed, it is matched by its tags. What earlier versions analyzed is not used.
 - **Q2 Core 2.0.1**:
   - Now Playing: going back after playing a song from **Go to Artist** or **Go to Album** no longer shows an empty page.
   - Settings: a page opened a second time, from Now Playing's **Playback Settings** or Quick Settings, shows its rows and moves its switches. **Real Surround Sound**'s could come up without names, and its switches stood still.

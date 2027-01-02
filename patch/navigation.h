@@ -710,6 +710,15 @@ void durations_cancel(void), durations_poll(void), durations_shutdown(int bounde
 /* mix.c, Start Mix: the hold menu's start on a song (playing: it is the playing one), every UI
  * pass, and the stop of its pass over new songs before the card or the power goes */
 void mix_start(void *r, int playing), mix_poll(void), mix_stop(int bounded);
+/* analyze.c, Analyze Songs: a run, the songs left to it (-1 not counted yet), how far it is, and its row in Settings */
+int analyze_running(void), analyze_left(void), analyze_progress(unsigned *done), analyze_start(void);
+void analyze_stop(void), analyze_poll(unsigned now), *analyze_row(void *view);
+void analyze_time(char *out, unsigned size, unsigned n, int brief), analyze_number(char *out, unsigned size, unsigned n);
+#ifdef CABLE_FAKE /* an emulator-only build: it has no cable (build.py Q2_CABLE_FAKE) */
+#define CABLE_IN 1
+#else
+#define CABLE_IN (g_usbdet_value != 0)
+#endif
 void autoplay_poll(void); /* autoplay.c */
 int autoplay_on(void);    /* navigation.c: Playback's Autoplay, off by default */
 int autoplay_lib_on(void); /* and its Continue Into Library (only with Autoplay on), off by default */

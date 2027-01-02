@@ -1,4 +1,4 @@
-"""Start Mix's sound profiles, made on a PC (patch/mix.c reads and writes the same file on the Q2).
+"""Start Mix's sound profiles as Q2 Core 1.3.9 to 2.0.1 had them, made on a PC; 2.1.0 (patch/analyze.c) reads none.
 
   mixprof.py stats <library.jsonl>             the C tables (MEAN, SPREAD) mix.c's scales come from
   mixprof.py write <library.jsonl> <out file>  the card's .mix/profiles from the PC's measurements

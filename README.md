@@ -70,7 +70,7 @@ For You creates playlists from your library, based on what you listen to. Daily 
 
 ## Start Mix
 
-Start with any song, album, artist, genre, or decade, and Start Mix creates a mix of up to 200 songs from your library that go well together. It considers the genre, era, tempo, and tone of each song, and learns from the ones you skip. Your Q2 analyzes your library automatically while it's on and charging.
+Start with any song, album, artist, genre, or decade, and Start Mix creates a mix of up to 200 songs from your library that go well together. It considers the genre, era, tempo, and tone of each song, and learns from the ones you skip. Analyze your library whenever you like, from Quick Settings or Settings.
 
 <p align="center"><img src="images/mix.webp" alt="Start Mix on Now Playing and the queue it made" width="100%"></p>
 
